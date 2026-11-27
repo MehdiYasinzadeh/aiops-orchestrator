@@ -24,15 +24,15 @@ The platform is designed around a **Two-Tier Cognitive Architecture (System 1 & 
                                                   | (Real-time Log Ingestion)
                                                   v
 +----------------------------------------------------------------------------------------------------+
-|                                aiops-orchestrator (Spring Boot 3.x)                                |
+|                               aiops-orchestrator (Spring Boot 4.2 / Java 25)                         |
 |                                                                                                    |
 |  +--------------------+     +-----------------------+     +-------------------------------------+  |
-|  | 1. Ingestion Engine| --> | 2. Dynamic Buffer     | --> | 3. Deduplication & Signature Extr.  |  |
-|  | (Resilient Offset) |     | (Rolling Context Pool)|     | (Debounce Recurring Noise)          |  |
+|  | 1. Ingestion Engine| --> | 2. Smart Labeler &    | --> | 3. Deduplication & Signature Extr.  |  |
+|  | (Kafka + gRPC 9090)|     |    Loki Micro-Batcher |     | (Caffeine Debounce & Rolling Buffer)|  |
 |  +--------------------+     +-----------------------+     +------------------+------------------+  |
-|                                                                              |                     |
-|                                                      [Suspicious Windows]    |                     |
-|                                                                              v                     |
+|                                        |                                     |                     |
+|                                        v (REST /loki/api/v1/push)            | [Suspicious Windows]|
+|                                [ Grafana Loki ]                              v                     |
 |                                                       +-----------------------------------------+  |
 |                                                       | 4. System-1 Client (gRPC / Protobuf)    |  |
 |                                                       |    Evaluate: NORMAL vs ERROR            |  |
@@ -48,7 +48,7 @@ The platform is designed around a **Two-Tier Cognitive Architecture (System 1 & 
 |                                                                              v                     |
 |                                                       +-----------------------------------------+  |
 |                                                       | 6. Persistence & Metrics Layer          |  |
-|                                                       |    (Spring Data JPA & Micrometer)       |  |
+|                                                       |    (Spring Data JPA / Liquibase / PG)   |  |
 |                                                       +----------------------+------------------+  |
 +------------------------------------------------------------------------------+---------------------+
                                                                                |
@@ -70,15 +70,17 @@ The platform is designed around a **Two-Tier Cognitive Architecture (System 1 & 
 The platform is organized across three modular, decoupled repositories:
 
 ### 2.1. Central Orchestration Core (`aiops-orchestrator`)
-The primary system backbone, built on **Java 21 and Spring Boot 3.x**:
-1. **Ingestion Engine:**
-   * Ingests high-throughput log streams asynchronously via non-blocking I/O.
-   * Tracks persistent stream offsets to ensure seamless recovery following restarts without data loss.
+The primary system backbone, built on **Java 25 LTS and Spring Boot 4.2.0** (leveraging native Virtual Threads under the root package `ir.mehdiyasinzadeh.aiops`):
+1. **Unified Ingestion & Loki Pipeline:**
+   * **Kafka Channel (`KafkaLogConsumer`):** Asynchronously consumes Spring Boot microservice logs (supporting standard JSON format with plain-text fallback) for zero-loss intake.
+   * **gRPC Channel (`LogIngestionService` on Port `9090`):** Direct `grpc-netty-shaded` HTTP/2 server using Protocol Buffers for high-throughput log streaming.
+   * **Normalization (`NormalizedLogEvent`):** Converts inputs from both channels into a unified internal Java record.
+   * **Smart Labeling & Loki Micro-Batcher:** Extracts low-cardinality labels (`service`, `env`, `level`, `category` such as `sql`, `database`, `network`, `auth`) and flushes micro-batches to Grafana Loki (`/loki/api/v1/push`) via `RestClient` with retry handling.
 2. **Dynamic Context Buffer:**
    * Retains an in-memory rolling circular buffer containing surrounding preceding and succeeding log lines for every evaluated event.
 3. **Signature Extractor & Deduplicator:**
    * Derives unified incident signatures from raw stack traces (`RootException@Class.Method`).
-   * Aggregates recurring error storms into single incident records, incrementing occurrence counters and eliminating redundant LLM invocations.
+   * Aggregates and debounces recurring error storms using **Caffeine Cache**, preventing redundant LLM invocations.
 4. **Agentic Multi-Turn Controller:**
    * Dispatches incidents with initial context to the Tier-2 reasoning model.
    * Processes model decisions: upon receiving a `NEED_MORE_LOGS` directive, dynamically extracts the requested surrounding lines from the context buffer and re-prompts the model for final synthesis.

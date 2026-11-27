@@ -23,10 +23,10 @@ All internal communication across platform services (`aiops-orchestrator`, `aiop
 |                                                                                                 |
 |   [Target Applications / Log Shippers]                                                          |
 |                 │                                                                               |
-|                 ▼ (gRPC LogIngestionService - HTTP/2 Streaming)                                 |
+|                 ▼ (gRPC LogIngestionService :9090 / Kafka Topic)                                |
 |   ┌─────────────────────────────┐                                                               |
 |   │     aiops-orchestrator      │ <==== (gRPC AnomalyDetectorService) ====> [aiops-laya-detector] |
-|   │    (Spring Boot 3 / Java)   │                                           [ (Python gRPC Srv) ]
+|   │  (Spring Boot 4.2 / Java 25)│                                           [ (Python gRPC Srv) ]
 |   └─────────────┬───────────────┘                                                               |
 |                 │                                                                               |
 |                 ▼ (Local REST API / Strict JSON Protocol)                                       |

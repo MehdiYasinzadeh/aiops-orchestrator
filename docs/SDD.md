@@ -24,15 +24,15 @@
                                                   | (Real-time Log Ingestion)
                                                   v
 +----------------------------------------------------------------------------------------------------+
-|                                aiops-orchestrator (Spring Boot 3.x)                                |
+|                               aiops-orchestrator (Spring Boot 4.2 / Java 25)                         |
 |                                                                                                    |
 |  +--------------------+     +-----------------------+     +-------------------------------------+  |
-|  | 1. Ingestion Engine| --> | 2. Dynamic Buffer     | --> | 3. Deduplication & Signature Extr.  |  |
-|  | (Resilient Offset) |     | (Rolling Context Pool)|     | (Debounce Recurring Noise)          |  |
+|  | 1. Ingestion Engine| --> | 2. Smart Labeler &    | --> | 3. Deduplication & Signature Extr.  |  |
+|  | (Kafka + gRPC 9090)|     |    Loki Micro-Batcher |     | (Caffeine Debounce & Rolling Buffer)|  |
 |  +--------------------+     +-----------------------+     +------------------+------------------+  |
-|                                                                              |                     |
-|                                                      [Suspicious Windows]    |                     |
-|                                                                              v                     |
+|                                        |                                     |                     |
+|                                        v (REST /loki/api/v1/push)            | [Suspicious Windows]|
+|                                [ Grafana Loki ]                              v                     |
 |                                                       +-----------------------------------------+  |
 |                                                       | 4. System-1 Client (gRPC / Protobuf)    |  |
 |                                                       |    Evaluate: NORMAL vs ERROR            |  |
@@ -48,7 +48,7 @@
 |                                                                              v                     |
 |                                                       +-----------------------------------------+  |
 |                                                       | 6. Persistence & Metrics Layer          |  |
-|                                                       |    (Spring Data JPA & Micrometer)       |  |
+|                                                       |    (Spring Data JPA / Liquibase / PG)   |  |
 |                                                       +----------------------+------------------+  |
 +------------------------------------------------------------------------------+---------------------+
                                                                                |
@@ -70,15 +70,17 @@
 پلتفرم به سه ریپازیتوری کاملاً مستقل تفکیک شده است:
 
 ### ۲.۱. هسته هماهنگ‌کننده (`aiops-orchestrator`)
-این ماژول، ستون فقرات پلتفرم است و به زبان **Java 21 و Spring Boot 3.x** توسعه می‌یابد:
-1. **موتور دریافت لاگ (Ingestion Engine):**
-   * دریافت استریم لاگ‌ها به صورت غیرمسدودکننده (Non-blocking I/O).
-   * نگهداری شناسه موقعیت پردازش (Offset Persistence) جهت بازیابی دقیق پس از ری‌استارت بدون مفقود شدن رخدادها.
+این ماژول، ستون فقرات پلتفرم است و با **Java 25 LTS و Spring Boot 4.2.0** (با پشتیبانی بومی از Virtual Threads و پکیج پایه `ir.mehdiyasinzadeh.aiops`) توسعه می‌یابد:
+1. **موتور دریافت و تجمیع لاگ (Unified Ingestion & Loki Pipeline):**
+   * **کانال Kafka (`KafkaLogConsumer`):** مصرف ناهمگام لاگ‌های سرویس‌های اسپرینگ بوت (به فرمت استاندارد JSON و fallback متنی ساده) جهت تضمین صفر شدن ریزش لاگ.
+   * **کانال gRPC (`LogIngestionService` روی پورت `9090`):** سرور مستقیم gRPC با `grpc-netty-shaded` و Protocol Buffers جهت دریافت پرسرعت استریم لاگ‌ها.
+   * **یکسان‌سازی (`NormalizedLogEvent`):** تبدیل ورودی‌های هر دو کانال به یک مدل واحد جاوایی.
+   * **برچسب‌گذاری هوشمند و ارسال دسته‌ای به Loki (`Smart Labeler & Loki Micro-Batcher`):** استخراج لیبل‌های کم‌تعداد (`service`, `env`, `level`, `category` شامل `sql`, `database`, `network`, `auth`) و ارسال دسته‌ای (Micro-Batching) به اندپوینت `/loki/api/v1/push` در Grafana Loki با استفاده از `RestClient` و مکانیزم Retry.
 2. **استخر حافظه زمینه پویا (Dynamic Context Buffer):**
    * نگهداری بافر متحرک از سطرهای ماقبل و مابعد هر رخداد در حافظه رم با ساختار داده بافر حلقوی (Circular RingBuffer).
 3. **لایه استخراج امضا و تجمیع خطاها (Signature Extractor & Deduplicator):**
    * استخراج خودکار ریشه خطا و نقطه وقوع در کد نرم‌افزاری به عنوان امضای رخداد (`RootException@Class.Method`).
-   * تجمیع رخدادهای تکراری ناشی از یک امضا و به‌روزرسانی شمارنده وقوع (Occurrence Count) جهت کاهش بار محاسباتی.
+   * تجمیع و دبانسینگ رخدادهای تکراری با **Caffeine Cache** جهت کاهش بار محاسباتی و جلوگیری از فراخوانی‌های تکراری LLM.
 4. **کنترلر تعاملی چندمرحله‌ای (Agentic Multi-Turn Controller):**
    * ارسال رخداد همراه با زمینه اولیه به مدل استدلال لایه دوم.
    * پردازش تصمیمات مدل: در صورت دریافت سیگنال `NEED_MORE_LOGS`، استخراج دینامیک سطرهای درخواستی از بافر و ارسال مجدد به مدل در نوبت دوم.
