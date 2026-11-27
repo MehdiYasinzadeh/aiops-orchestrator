@@ -14,8 +14,6 @@ spring:
     enabled: false
 
 aiops:
-  grpc:
-    enabled: false
   kafka:
     enabled: false
   loki:

@@ -23,7 +23,7 @@
 |                                                                                                 |
 |   [Target Application / Shippers]                                                               |
 |                 │                                                                               |
-|                 ▼ (gRPC LogIngestionService :9090 / Kafka Topic)                                |
+|                 ▼ (OTLP HTTP /v1/logs  &  Kafka Topic: aiops.logs.raw)                          |
 |   ┌─────────────────────────────┐                                                               |
 |   │     aiops-orchestrator      │ <==== (gRPC AnomalyDetectorService) ====> [aiops-laya-detector] |
 |   │  (Spring Boot 4.2 / Java 25)│                                           [ (Python gRPC Srv) ]
@@ -89,47 +89,14 @@ message ClassifyWindowResponse {
 
 ---
 
-## ۳. قرارداد استریم دریافت لاگ‌ها (`ingestion.proto`)
+## ۳. قرارداد دریافت لاگ‌ها از سرویس‌های اسپرینگ (OTLP /v1/logs & Kafka)
 
-جهت دریافت پرسرعت، بدون وقفه و ناهمگام لاگ‌ها از سرویس‌ها یا ایجنت‌ها به هسته اسپرینگ‌بوت:
-
-```protobuf
-syntax = "proto3";
-
-package aiops.ingestion.v1;
-
-option java_multiple_files = true;
-option java_package = "ir.mehdiyasinzadeh.aiops.grpc.ingestion";
-option java_outer_classname = "IngestionProto";
-
-// سرویس استریم دریافت لاگ
-service LogIngestionService {
-  // ارسال جریانی خطوط لاگ از سیستم‌های مبدا
-  rpc StreamLogs (stream LogBatchRequest) returns (LogIngestionAck);
-}
-
-message LogEntry {
-  int64 timestamp_epoch_ms = 1;
-  string log_level = 2;         // INFO, ERROR, WARN, DEBUG
-  string thread_name = 3;
-  string logger_name = 4;
-  string message = 5;
-  repeated string stack_trace = 6;
-}
-
-message LogBatchRequest {
-  string source_service = 1;
-  string environment = 2;
-  int64 batch_sequence = 3;
-  repeated LogEntry entries = 4;
-}
-
-message LogIngestionAck {
-  bool acknowledged = 1;
-  int64 last_processed_sequence = 2;
-  int64 server_time_ms = 3;
-}
-```
+دریافت لاگ‌ها از سرویس‌های مبدا بر پایه استراتژی Zero-Intrusion از طریق دو کانال استاندارد انجام می‌شود:
+1. **پروتکل استاندارد OTLP/HTTP (`POST /v1/logs`):**
+   * پشتیبانی از فرمت پیش‌فرض باینری `application/x-protobuf` (استاندارد `ExportLogsServiceRequest` در OpenTelemetry Java Agent و Spring Boot OTLP) و فرمت `application/json`.
+   * نگاشت خودکار `service.name`، `deployment.environment`، `severityText`، `thread.name` و `exception.stacktrace` به مدل داخلی پلتفرم.
+2. **کانال Kafka (تاپیک `aiops.logs.raw`):**
+   * مصرف ناهمگام پیام‌های لاگ با پشتیبانی از ساختار JSON استاندارد و fallback خودکار برای متون ساده.
 
 ---
 

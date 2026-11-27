@@ -28,7 +28,7 @@
 |                                                                                                    |
 |  +--------------------+     +-----------------------+     +-------------------------------------+  |
 |  | 1. Ingestion Engine| --> | 2. Smart Labeler &    | --> | 3. Deduplication & Signature Extr.  |  |
-|  | (Kafka + gRPC 9090)|     |    Loki Micro-Batcher |     | (Caffeine Debounce & Rolling Buffer)|  |
+|  | (Kafka + OTLP HTTP)|     |    Loki Micro-Batcher |     | (Caffeine Debounce & Rolling Buffer)|  |
 |  +--------------------+     +-----------------------+     +------------------+------------------+  |
 |                                        |                                     |                     |
 |                                        v (REST /loki/api/v1/push)            | [Suspicious Windows]|
@@ -73,7 +73,7 @@
 این ماژول، ستون فقرات پلتفرم است و با **Java 25 LTS و Spring Boot 4.2.0** (با پشتیبانی بومی از Virtual Threads و پکیج پایه `ir.mehdiyasinzadeh.aiops`) توسعه می‌یابد:
 1. **موتور دریافت و تجمیع لاگ (Unified Ingestion & Loki Pipeline):**
    * **کانال Kafka (`KafkaLogConsumer`):** مصرف ناهمگام لاگ‌های سرویس‌های اسپرینگ بوت (به فرمت استاندارد JSON و fallback متنی ساده) جهت تضمین صفر شدن ریزش لاگ.
-   * **کانال gRPC (`LogIngestionService` روی پورت `9090`):** سرور مستقیم gRPC با `grpc-netty-shaded` و Protocol Buffers جهت دریافت پرسرعت استریم لاگ‌ها.
+   * **کانال OTLP (`OtlpLogsController` روی `/v1/logs`):** دریافت استاندارد و بدون دستکاری کد (Zero-Intrusion) لاگ‌ها از طریق پروتکل رسمی **OpenTelemetry (OTLP)** با پشتیبانی از هر دو فرمت `application/x-protobuf` (پیش‌فرض Spring Boot / OTel SDK) و `application/json`.
    * **یکسان‌سازی (`NormalizedLogEvent`):** تبدیل ورودی‌های هر دو کانال به یک مدل واحد جاوایی.
    * **برچسب‌گذاری هوشمند و ارسال دسته‌ای به Loki (`Smart Labeler & Loki Micro-Batcher`):** استخراج لیبل‌های کم‌تعداد (`service`, `env`, `level`, `category` شامل `sql`, `database`, `network`, `auth`) و ارسال دسته‌ای (Micro-Batching) به اندپوینت `/loki/api/v1/push` در Grafana Loki با استفاده از `RestClient` و مکانیزم Retry.
 2. **استخر حافظه زمینه پویا (Dynamic Context Buffer):**

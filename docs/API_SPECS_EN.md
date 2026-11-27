@@ -23,7 +23,7 @@ All internal communication across platform services (`aiops-orchestrator`, `aiop
 |                                                                                                 |
 |   [Target Applications / Log Shippers]                                                          |
 |                 │                                                                               |
-|                 ▼ (gRPC LogIngestionService :9090 / Kafka Topic)                                |
+|                 ▼ (OTLP HTTP /v1/logs  &  Kafka Topic: aiops.logs.raw)                          |
 |   ┌─────────────────────────────┐                                                               |
 |   │     aiops-orchestrator      │ <==== (gRPC AnomalyDetectorService) ====> [aiops-laya-detector] |
 |   │  (Spring Boot 4.2 / Java 25)│                                           [ (Python gRPC Srv) ]
@@ -89,47 +89,14 @@ message ClassifyWindowResponse {
 
 ---
 
-## 3. High-Throughput Log Ingestion Protobuf Contract (`ingestion.proto`)
+## 3. Log Ingestion Contracts (OTLP `/v1/logs` & Kafka)
 
-Defines the high-throughput asynchronous log intake contract from target services or lightweight shippers into the Spring Boot Orchestrator:
-
-```protobuf
-syntax = "proto3";
-
-package aiops.ingestion.v1;
-
-option java_multiple_files = true;
-option java_package = "ir.mehdiyasinzadeh.aiops.grpc.ingestion";
-option java_outer_classname = "IngestionProto";
-
-// Log Streaming Ingestion Service
-service LogIngestionService {
-  // Continuous streaming log transmission from emitting sources
-  rpc StreamLogs (stream LogBatchRequest) returns (LogIngestionAck);
-}
-
-message LogEntry {
-  int64 timestamp_epoch_ms = 1;
-  string log_level = 2;         // INFO, ERROR, WARN, DEBUG
-  string thread_name = 3;
-  string logger_name = 4;
-  string message = 5;
-  repeated string stack_trace = 6;
-}
-
-message LogBatchRequest {
-  string source_service = 1;
-  string environment = 2;
-  int64 batch_sequence = 3;
-  repeated LogEntry entries = 4;
-}
-
-message LogIngestionAck {
-  bool acknowledged = 1;
-  int64 last_processed_sequence = 2;
-  int64 server_time_ms = 3;
-}
-```
+Log intake from target Spring Boot services follows the Zero-Intrusion principle over two standard channels:
+1. **Standard OTLP/HTTP (`POST /v1/logs`):**
+   * Supports both default binary `application/x-protobuf` (`ExportLogsServiceRequest` per OpenTelemetry Java Agent / Spring Boot OTLP) and `application/json`.
+   * Automatically maps `service.name`, `deployment.environment`, `severityText`, `thread.name`, and `exception.stacktrace` into the unified internal log model.
+2. **Kafka Stream (`aiops.logs.raw` topic):**
+   * Asynchronously consumes structured JSON logs with automatic plain-text fallback for zero-loss enterprise delivery.
 
 ---
 

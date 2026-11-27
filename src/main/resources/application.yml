@@ -43,9 +43,6 @@ spring:
       value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
 
 aiops:
-  grpc:
-    enabled: ${AIOPS_GRPC_ENABLED:true}
-    port: ${AIOPS_GRPC_PORT:9090}
   kafka:
     enabled: ${AIOPS_KAFKA_ENABLED:true}
     topic: ${AIOPS_KAFKA_TOPIC:aiops.logs.raw}

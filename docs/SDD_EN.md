@@ -28,7 +28,7 @@ The platform is designed around a **Two-Tier Cognitive Architecture (System 1 & 
 |                                                                                                    |
 |  +--------------------+     +-----------------------+     +-------------------------------------+  |
 |  | 1. Ingestion Engine| --> | 2. Smart Labeler &    | --> | 3. Deduplication & Signature Extr.  |  |
-|  | (Kafka + gRPC 9090)|     |    Loki Micro-Batcher |     | (Caffeine Debounce & Rolling Buffer)|  |
+|  | (Kafka + OTLP HTTP)|     |    Loki Micro-Batcher |     | (Caffeine Debounce & Rolling Buffer)|  |
 |  +--------------------+     +-----------------------+     +------------------+------------------+  |
 |                                        |                                     |                     |
 |                                        v (REST /loki/api/v1/push)            | [Suspicious Windows]|
@@ -73,7 +73,7 @@ The platform is organized across three modular, decoupled repositories:
 The primary system backbone, built on **Java 25 LTS and Spring Boot 4.2.0** (leveraging native Virtual Threads under the root package `ir.mehdiyasinzadeh.aiops`):
 1. **Unified Ingestion & Loki Pipeline:**
    * **Kafka Channel (`KafkaLogConsumer`):** Asynchronously consumes Spring Boot microservice logs (supporting standard JSON format with plain-text fallback) for zero-loss intake.
-   * **gRPC Channel (`LogIngestionService` on Port `9090`):** Direct `grpc-netty-shaded` HTTP/2 server using Protocol Buffers for high-throughput log streaming.
+   * **OTLP Channel (`OtlpLogsController` on `/v1/logs`):** Standard Zero-Intrusion ingestion via **OpenTelemetry Protocol (OTLP/HTTP)** supporting both `application/x-protobuf` (Spring Boot / OTel SDK default) and `application/json`.
    * **Normalization (`NormalizedLogEvent`):** Converts inputs from both channels into a unified internal Java record.
    * **Smart Labeling & Loki Micro-Batcher:** Extracts low-cardinality labels (`service`, `env`, `level`, `category` such as `sql`, `database`, `network`, `auth`) and flushes micro-batches to Grafana Loki (`/loki/api/v1/push`) via `RestClient` with retry handling.
 2. **Dynamic Context Buffer:**
