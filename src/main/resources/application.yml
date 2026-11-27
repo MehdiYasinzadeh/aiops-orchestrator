@@ -43,11 +43,20 @@ spring:
       value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
 
 aiops:
+  grpc:
+    enabled: ${AIOPS_GRPC_ENABLED:true}
+    port: ${AIOPS_GRPC_PORT:9090}
+  kafka:
+    enabled: ${AIOPS_KAFKA_ENABLED:true}
+    topic: ${AIOPS_KAFKA_TOPIC:aiops.logs.raw}
   detector:
     host: ${AIOPS_DETECTOR_HOST:localhost}
     port: ${AIOPS_DETECTOR_PORT:50051}
   loki:
+    enabled: ${AIOPS_LOKI_ENABLED:true}
     url: ${AIOPS_LOKI_URL:http://localhost:3100}
+    batch-size: ${AIOPS_LOKI_BATCH_SIZE:100}
+    flush-interval-ms: ${AIOPS_LOKI_FLUSH_INTERVAL_MS:1000}
   llm:
     endpoint: ${AIOPS_LLM_ENDPOINT:http://localhost:11434/api/chat}
     model: ${AIOPS_LLM_MODEL:deepseek-r1:14b}

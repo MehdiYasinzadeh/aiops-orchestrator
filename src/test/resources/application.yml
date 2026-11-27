@@ -12,3 +12,11 @@ spring:
         dialect: org.hibernate.dialect.H2Dialect
   liquibase:
     enabled: false
+
+aiops:
+  grpc:
+    enabled: false
+  kafka:
+    enabled: false
+  loki:
+    enabled: false
