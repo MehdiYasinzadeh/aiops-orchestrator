@@ -22,7 +22,7 @@ In modern distributed software architectures and enterprise microservices, syste
 
 ## 2. Product Vision & Value Proposition
 
-The **Enterprise AIOps Platform** is an intelligent, two-tier diagnostic system engineered to operate with zero modification to existing application codebases (**Zero-Intrusion**) and powered entirely by **isolated local inference (On-Premises Local Inference)**. The platform ingests, filters, and correlates log events in real time, synthesizing concise root cause analyses and actionable remediation steps in both Persian and English.
+The **Enterprise AIOps Platform** is an intelligent, two-tier diagnostic system engineered to operate with zero modification to existing application codebases (**Zero-Intrusion**) and powered entirely by **isolated local inference (On-Premises Local Inference)**. The platform ingests, filters, and correlates log events in real time, synthesizing concise root cause analyses and actionable remediation steps in English (Persian output is planned).
 
 ### Key Value Pillars:
 * **Over 85% Noise Reduction:** Automatically aggregates redundant errors and extracts unified incident signatures.
@@ -59,7 +59,7 @@ The **Enterprise AIOps Platform** is an intelligent, two-tier diagnostic system 
 ### FR-4: System-2 Deep Agentic Root Cause Analysis (RCA)
 * Verified incidents must be forwarded with essential context to the local reasoning engine.
 * **Dynamic Context Expansion Protocol:** If the reasoning engine determines that initial context is insufficient to determine the root cause, the system must support dynamic, multi-turn context injection to fetch requested surrounding lines.
-* Output must be strictly structured (JSON) containing severity level, root cause summary, and concrete remediation steps in the target language.
+* Output must be strictly structured (JSON) containing a status, root cause and concrete remediation steps (English for now; severity is not yet assigned by the model).
 
 ### FR-5: Real-Time Observability & Dashboard Visualization
 * Diagnosed incidents must be persisted to a resilient operational datastore.
@@ -82,3 +82,17 @@ The **Enterprise AIOps Platform** is an intelligent, two-tier diagnostic system 
 2. **MTTR Improvement:** Greater than 75% reduction in mean time required to identify the root cause of an operational incident.
 3. **Diagnostic Accuracy:** High-precision differentiation between software defects, downstream connectivity timeouts, and validation rule rejections.
 4. **Zero Data Leakage:** 100% data containment within the enterprise boundary with zero external egress traffic.
+
+---
+
+## 7. Delivery Status (as of 2026-12-04)
+
+| Requirement | State |
+|---|---|
+| FR-1 Ingestion without code changes (OTLP/HTTP, Kafka) | Done. Offset tracking relies on Kafka consumer-group offsets |
+| FR-2 Context buffer and de-duplication | Done |
+| FR-3 Tier-1 gatekeeper | Done (rule tier; optional Laya model) |
+| FR-4 Tier-2 agentic RCA | Done with a local 7B model; quality benchmark 8/8 on real events; 3–4 s per single-turn analysis |
+| FR-5 Dashboard | Done (Grafana, `aiops-observability`) |
+| NFR-3 Data containment | Holds by design; secret/PII masking is **not yet implemented** |
+| KPIs (noise reduction, MTTR) | Not yet measured on a real customer workload |

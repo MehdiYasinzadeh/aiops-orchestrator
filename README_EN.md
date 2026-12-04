@@ -18,7 +18,9 @@ Core of an on-premise AIOps platform: ingests application logs, separates real f
 | Layer-1 detector client (`aiops-laya-detector`, gRPC) with deadline, circuit breaker and rule fallback | ✅ done, tested end to end |
 | Incident recording (de-duplicated per service + signature, atomic counter) | ✅ done, tested end to end |
 | Layer-2 root-cause analysis with a local LLM (Spring AI + Ollama, English, up to 3 turns with `NEED_MORE_LOGS`) | ✅ done, tested end to end on a real Ollama server |
+| RCA input quality: stack-trace compaction, key facts, isolation of unrelated errors, opt-in quality benchmark | ✅ done (benchmark 6/8 → 8/8 on `qwen2.5-coder:7b`, see below) |
 | Grafana incident dashboard | ✅ done (`aiops-observability`) |
+| Secret/PII masking before logs reach the LLM, English → Persian analysis output, model comparison | ⏳ planned |
 
 ## Related repositories
 
@@ -83,9 +85,26 @@ OTLP error contract: `400` malformed payload (do not retry), `401` bad key, `413
 
 Metrics: `GET /actuator/prometheus` (needs the key), including `aiops.loki.dropped.events` by reason.
 
+## Root-cause analysis quality
+
+A small local model blends unrelated errors if it is shown them, so what the model sees matters more than which model it is. The orchestrator therefore:
+
+1. sends the failing event's stack trace compacted ([`StackTraceCompactor`](src/main/java/ir/mehdiyasinzadeh/aiops/rca/StackTraceCompactor.java)): every exception header and every `Caused by`, the throw-site frames and the application frames are kept; runs of framework/JDK frames collapse into `... N framework frames omitted`;
+2. adds **key facts** extracted from the trace (deepest exception, first application frame);
+3. replaces other error events found in the surrounding lines with a one-line marker such as `[OTHER ERROR EVENT omitted: SQLException]`.
+
+An opt-in benchmark replays real events against a real Ollama server and checks that each answer mentions the real cause and none of the neighbouring errors:
+
+```bash
+AIOPS_RCA_BENCHMARK=true AIOPS_LLM_BASE_URL=http://<ollama-host>:11434 \
+  AIOPS_RCA_BENCHMARK_LABEL=mytry ./mvnw test -Dtest=RcaBenchmark   # report: target/rca-benchmark-mytry.md
+```
+
+Measured on `qwen2.5-coder:7b` (6 GB GPU): score 6/8 → 8/8, 6–11 s → 3–4 s per analysis. Design: [ADR 0006](docs/adr/0006-rca-input-hygiene_EN.md).
+
 ## Build and test
 
 ```bash
-./mvnw test          # unit + integration tests (H2, no Docker needed)
+./mvnw test          # unit + integration tests (H2, no Docker needed; the LLM benchmark is skipped unless enabled)
 ./mvnw package       # runnable jar in target/
 ```

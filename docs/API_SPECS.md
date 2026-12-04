@@ -1,7 +1,7 @@
 # سند مشخصات قراردادهای واسط و پروتکل‌های ارتباطی (API & Protocol Specifications)
 
 ## نام محصول: پلتفرم هوشمند تحلیل و ریشه‌یابی رخدادها در سیستم‌های توزیع‌شده (Enterprise AIOps Platform)
-* **نسخه سند:** 1.0.0
+* **نسخه سند:** 1.1.0 (به‌روزرسانی ۲۰۲۶-۱۲-۰۴؛ بخش ۴ اکنون پروتکل پیاده‌شده را شرح می‌دهد)
 * **وضعیت:** پیش‌نویس جهت بررسی (Draft for Review)
 * **پروتکل پایه ارتباطات بین‌سرویسی:** **gRPC بر بستر HTTP/2 با سریالایزیشن Protocol Buffers (Protobuf)**
 * **معمار سیستم:** مهدی یاسین‌زاده
@@ -100,64 +100,65 @@ message ClassifyWindowResponse {
 
 ---
 
-## ۴. پروتکل تعامل هوشمند چندمرحله‌ای با مدل استنتاج (LLM Agentic Protocol)
+## ۴. پروتکل تعامل هوشمند چندمرحله‌ای با مدل استنتاج (مطابق پیاده‌سازی)
 
-تعامل هسته اسپرینگ‌بوت با مدل زبانی لوکال بر پایه **اسکیمای ساختاریافته JSON** و پروتکل تعاملی دومرحله‌ای انجام می‌پذیرد:
+ارکستریتور از طریق Spring AI (`ChatClient`) با Ollama (`/api/chat`) صحبت می‌کند و پاسخ با خروجی ساختاریافته‌ی Ollama (`format` = JSON schema) مقید می‌شود. حلقه، محدودیت‌ها و آوردن خطوط را کد ما انجام می‌دهد (`RootCauseAnalysisService`)، نه tool-calling خودِ مدل.
 
-### ۴.۱. دستورالعمل پایه سیستم (System Prompt)
-```json
-{
-  "system": "You are an elite Senior Site Reliability Engineer (SRE) and Enterprise Systems Diagnostics Expert. Your task is to analyze real-world system errors. You must reply strictly in valid JSON format."
-}
-```
+### ۴.۱. دستورالعمل سیستم (خلاصه)
+مدل یک SRE است که **یک** رخداد خطا را همراه خطوط اطرافش می‌گیرد. قواعد: پاسخ انگلیسی؛ فقط شیء JSON؛ استک‌تریس رخداد اصلی شاهد اصلی است (آخرین «Caused by» معمولاً علت واقعی است)؛ خطاهای دیگر در خطوط اطراف با `[OTHER ERROR EVENT ...]` علامت خورده‌اند و نباید ذکر یا قاطی شوند؛ بدون ساختن واقعیت؛ `root_cause` حداکثر ۳ جمله؛ `remediation` بین ۲ تا ۵ گام مشخص و شماره‌دار درباره‌ی همان رخداد. منبع: `RcaPrompts.SYSTEM`.
 
-### ۴.۲. نوبت اول (Turn 1: ارسال رخداد اولیه)
-**پیام ارسالی توسط Orchestrator:**
+### ۴.۲. پیام کاربر در نوبت اول
 ```text
-[INCIDENT REPORT]
 Service: {service_name}
-Signature: {incident_signature}
-Occurrences: {count} times
+Error signature: {RootException@Class.method}
 
---- SURROUNDING CONTEXT (Prior Lines) ---
-{context_before}
+FAILING EVENT
+[ERROR] [{thread}] {logger} - {message}
+{استک‌تریس فشرده: همه‌ی هدرها و «Caused by»ها، فریم‌های محل پرتاب و کد برنامه،
+ "... N framework frames omitted"}
 
---- ERROR & STACK TRACE ---
-{stack_trace_lines}
+KEY FACTS (extracted from the stack trace)
+- Deepest exception: {آخرین «Caused by» یا اولین خط exception}
+- First application frame: {class.method(File.java:line)}
 
-Evaluate if this context is sufficient to diagnose. If yes, respond with DIAGNOSED. If critical context is missing, respond with NEED_MORE_LOGS.
+LOG LINES BEFORE THE ERROR (oldest first):   (تا ۳۰ خط، هر کدام حداکثر ۵۰۰ نویسه)
+{خطوط ساده؛ خطاهای دیگر به شکل "[OTHER ERROR EVENT omitted, unrelated to the failing event: SQLException]"}
+
+LOG LINES AFTER THE ERROR:                   (تا ۱۰ خط)
+{...}
 ```
+محدودیت‌ها: پیام ۱۵۰۰ نویسه و تریس فشرده ۴۰۰۰ نویسه. اگر تریس بلندتر باشد تعداد فریم‌های برنامه در هر بلوک کم می‌شود (۱۵، ۸، ۴، ۲) ولی همه‌ی هدرهای exception می‌مانند.
 
-### ۴.۳. اسکیمای پاسخ مدل در حالت نیاز به زمینه بیشتر (`NEED_MORE_LOGS`)
-اگر مدل برای تشخیص دقیق به سطرهای قبل یا بعد نیاز داشته باشد، دقیقاً این ساختار را برمی‌گرداند:
+### ۴.۳. اسکیمای پاسخ (تخت، با اجبار Ollama)
 ```json
 {
-  "status": "NEED_MORE_LOGS",
-  "direction": "before",          // "before" | "after" | "both"
-  "lines_count": 15,
-  "reason": "توضیح صریح علت نیاز به خطوط ماقبل یا مابعد"
+  "status": "DIAGNOSED",                 // یا "NEED_MORE_LOGS"
+  "root_cause": "حداکثر ۳ جمله",
+  "remediation": "1. ... 2. ...",
+  "more_logs_direction": "BEFORE",       // BEFORE | AFTER | BOTH، فقط برای NEED_MORE_LOGS
+  "more_logs_count": 20,                 // 1..50
+  "more_logs_reason": "چه شاهدی کم است"
 }
 ```
+الزامی‌ها: `status`، `root_cause`، `remediation` (در `NEED_MORE_LOGS` رشته‌ی خالی). شدت (severity) جزو پاسخ نیست؛ شدت حادثه فعلاً مقدار ثابت پیش‌فرض است.
 
-### ۴.۴. نوبت دوم (Turn 2: تزریق پویای خطوط تکمیلی)
-ارکستریتور خطوط درخواستی را از استخر بافر استخراج کرده و پیام تکمیلی را می‌فرستد:
+### ۴.۴. نوبت‌های دوم و سوم (خطوط تکمیلی)
 ```text
-Here are the additional requested surrounding log lines from the buffer:
-{additional_lines}
+Here are the additional log lines you requested.
 
-Synthesize the complete picture and provide your final DIAGNOSED JSON report.
+ADDITIONAL LINES BEFORE (older, oldest first): ...
+ADDITIONAL LINES AFTER (newer): ...
+Reply with the JSON object again.
 ```
 
-### ۴.۵. اسکیمای پاسخ نهایی و گزارش عیب‌یابی (`DIAGNOSED`)
-```json
-{
-  "status": "DIAGNOSED",
-  "severity": "CRITICAL",         // "CRITICAL" | "HIGH" | "MEDIUM" | "LOW"
-  "root_cause_summary": "خلاصه علت ریشه‌ای خطا به زبان فارسی در حداکثر یک جمله صریح",
-  "detailed_analysis": "تحلیل فنی دلیل وقوع خطا به زبان فارسی در ۲ الی ۳ جمله",
-  "actionable_remediation": [
-    "گام اجرایی اول جهت رفع قطعی باگ",
-    "گام اجرایی دوم جهت رفع قطعی باگ"
-  ]
-}
-```
+### ۴.۵. محدودیت‌ها و پایداری
+
+| تنظیم | پیش‌فرض | معنا |
+|---|---|---|
+| `aiops.llm.max-turns` | 3 | به نوبت آخر گفته می‌شود پایانی است و باید `DIAGNOSED` بدهد |
+| `aiops.llm.context-before` / `context-after` | 30 / 10 | خطوط نوبت اول |
+| `aiops.llm.per-request-max-lines` | 50 | سقف هر `NEED_MORE_LOGS` |
+| `aiops.llm.max-extra-lines` | 150 | سقف مجموع درخواست‌های اضافه |
+| `aiops.llm.queue-capacity` | 50 | حوادث در انتظار؛ مازاد کنار گذاشته و با تکرار خطا دوباره تلاش می‌شود |
+
+پاسخ ناخوانا یک بار درخواست اصلاح می‌گیرد؛ code fence و بلوک `<think>` حذف می‌شوند. اگر باز هم شکست بخورد یا مدل مدام لاگ بیشتر بخواهد، حادثه با عبارت «Analysis inconclusive» و ارجاع به بررسی دستی ثبت می‌شود.

@@ -1,4 +1,4 @@
-# 0002. Spring Boot 3 & Java 21 as Core Orchestration Backbone vs. Monolithic Python Architecture
+# 0002. Spring Boot 4 & Java 25 as Core Orchestration Backbone vs. Monolithic Python Architecture
 
 * **Status:** Accepted
 * **Date:** 2026-11-20
@@ -27,7 +27,7 @@ While Python dominates the machine learning ecosystem, running long-lived high-t
 * **Alternative 2: All-in-Go Architecture:**  
   *Pros:* Excellent performance and lightweight concurrency.  
   *Cons:* Mismatch with team expertise; less mature enterprise AI/data integration ecosystem.
-* **Alternative 3: Polyglot Architecture (Spring Boot 3 / Java 21 Core + Isolated Python ML Service):**  
+* **Alternative 3: Polyglot Architecture (Spring Boot 4.2 / Java 25 Core + Isolated Python ML Service):**  
   Delegates enterprise streaming and data orchestration to the JVM while keeping AI inference in Python.
 
 ---
@@ -35,7 +35,7 @@ While Python dominates the machine learning ecosystem, running long-lived high-t
 ## 3. Decision
 
 We chose **Alternative 3**:
-* The core orchestration engine, stream ingestion, circular buffer pools, and relational persistence are implemented in **Java 21 and Spring Boot 3.x** leveraging Project Loom Virtual Threads for high-concurrency non-blocking I/O.
+* The core orchestration engine, stream ingestion, circular buffer pools, and relational persistence are implemented in **Java 25 and Spring Boot 4.2** leveraging Project Loom Virtual Threads for high-concurrency non-blocking I/O.
 * Python is strictly isolated to serving the fast classification model via a dedicated microservice, communicating with the Spring Boot core over **gRPC using binary Protocol Buffers**.
 
 ---
@@ -43,9 +43,15 @@ We chose **Alternative 3**:
 ## 4. Consequences & Trade-offs
 
 ### Positive Consequences:
-* **Enterprise-Grade Stability:** Robust JVM garbage collection, memory profiling, and massive concurrency scaling via Java 21 Virtual Threads.
+* **Enterprise-Grade Stability:** Robust JVM garbage collection, memory profiling, and massive concurrency scaling via Java 25 Virtual Threads.
 * **Full Engineering Control & Transparence:** Elimination of "black box" operational behavior in the central business logic.
 * **Resilient Infrastructure:** First-class production monitoring via Spring Data JPA and Spring Boot Actuator.
 
 ### Negative Consequences / Trade-offs:
 * Managing dual runtime build environments (JVM and Python virtual environments), cleanly mitigated using independent Docker containers.
+
+---
+
+## 5. Update (2026-12-04)
+
+Implemented on **Java 25 and Spring Boot 4.2** (the document originally said Java 21 / Spring Boot 3). The decision itself is unchanged. Resilience is an in-house deadline + circuit breaker rather than Resilience4j.

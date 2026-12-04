@@ -49,3 +49,11 @@ We implemented **Alternative 3 (Agentic Multi-Turn Context Expansion)**:
 
 ### Negative Consequences / Trade-offs:
 * Incidents demanding additional context incur an additional network turn, extending end-to-end latency to 10–12 seconds, which is well within acceptable operational SLA boundaries for complex incidents.
+
+---
+
+## 5. Implementation Notes (2026-12-04)
+
+* The loop is owned by our code (`RootCauseAnalysisService`), not by model tool-calling, so limits and behaviour are the same for any model: max 3 turns, at most 50 lines per request and 150 extra lines in total, a forced `DIAGNOSED` on the last turn, one JSON repair attempt.
+* Measured on `qwen2.5-coder:7b`: a single-turn analysis takes 3–4 s; a three-turn one about 11 s.
+* After the input was compacted (ADR 0006) all four benchmark cases were diagnosed in one turn; `NEED_MORE_LOGS` still exists for cases that genuinely lack evidence, but the benchmark is too small to say how often that happens.
