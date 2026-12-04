@@ -1,10 +1,25 @@
 # Security, Data Privacy & Regulatory Compliance Specification
 
 ## Product Name: Enterprise AIOps Incident & Root Cause Analysis Platform
-* **Document Version:** 1.0.0
+* **Document Version:** 1.1.0 (updated 2026-12-04; see §0 for what is implemented)
 * **Status:** Approved
 * **Reference Documents:** [PRD_EN.md](file:///Users/mehdi/IdeaProjects/aiops-orchestrator/docs/PRD_EN.md) | [SDD_EN.md](file:///Users/mehdi/IdeaProjects/aiops-orchestrator/docs/SDD_EN.md)
 * **System & Security Architect:** Mehdi Yasinzadeh
+
+---
+
+## 0. Implementation Status (as of 2026-12-04)
+
+| Control | State |
+|---|---|
+| No third-party cloud SDK, local LLM only (Ollama on the private network) | Implemented |
+| API-key authentication on `/v1/**` and `/actuator/**` (empty key = disabled, dev only) | Implemented |
+| Rigid JSON schema for model replies; other errors in the context are neutralised before prompting | Implemented |
+| Asynchronous, non-blocking ingestion; bounded queues and body-size limits | Implemented |
+| Secret / PII masking (§3) | **Not implemented**: today raw log text, including anything sensitive in it, reaches the buffer and the LLM. Must be built before real customer data is used |
+| Retention purge (§4.3) | **Not implemented** |
+| RBAC on dashboards (§6) | Not implemented by the platform; relies on Grafana |
+| TLS / authentication on the detector gRPC port | Not implemented; keep it on the private network |
 
 ---
 

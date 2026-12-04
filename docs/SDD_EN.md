@@ -1,8 +1,8 @@
 # System Design Document (SDD)
 
 ## Product Name: Enterprise AIOps Incident & Root Cause Analysis Platform
-* **Document Version:** 1.0.0
-* **Status:** Approved
+* **Document Version:** 1.1.0 (updated 2026-12-04)
+* **Status:** Approved; §7 tracks implementation status
 * **Reference Document:** [PRD_EN.md](file:///Users/mehdi/IdeaProjects/aiops-orchestrator/docs/PRD_EN.md)
 * **System Architect:** Mehdi Yasinzadeh
 
@@ -67,7 +67,7 @@ The platform is designed around a **Two-Tier Cognitive Architecture (System 1 & 
 
 ## 2. Module Breakdown & Component Design
 
-The platform is organized across three modular, decoupled repositories:
+The platform is organized across modular, decoupled repositories (three core ones plus `aiops-demo-client`, a demo app that emits logs):
 
 ### 2.1. Central Orchestration Core (`aiops-orchestrator`)
 The primary system backbone, built on **Java 25 LTS and Spring Boot 4.2.0** (leveraging native Virtual Threads under the root package `ir.mehdiyasinzadeh.aiops`):
@@ -170,7 +170,7 @@ Diagnosed incidents and AI-generated analytical summaries are maintained as offi
 ## 5. Resilience, Fault Tolerance & Scaling Patterns
 
 1. **Circuit Breaker Pattern:**  
-   External calls to classification and reasoning services are wrapped in resilience boundaries (e.g., via Resilience4j) with bounded timeouts to prevent thread exhaustion or cascading stalls.
+   External calls to classification and reasoning services are wrapped in resilience boundaries (implemented as a deadline plus an in-house circuit breaker in `GrpcDetectorClient`) with bounded timeouts to prevent thread exhaustion or cascading stalls.
 2. **Graceful Degradation:**  
    In the event of temporary unavailability of the Tier-1 classifier, the orchestrator automatically falls back to an emergency critical-rule filter, ensuring continuous ingestion without pipeline collapse.
 3. **Asynchronous Non-Blocking Pipeline:**  
@@ -183,3 +183,31 @@ Diagnosed incidents and AI-generated analytical summaries are maintained as offi
 * **Isolated Network Mesh:** All components communicate exclusively over internal, private networks (isolated Docker bridge or private Kubernetes pod network).
 * **Zero External Egress:** The entire pipeline operates completely offline without internet connectivity requirements.
 * **Complete Data Containment:** AI evaluation runs on-premises, guaranteeing that sensitive internal log streams never leave the enterprise perimeter.
+
+---
+
+## 7. Implementation Status & Deviations from the Design (as of 2026-12-04)
+
+| Design item | State | Notes |
+|---|---|---|
+| Ingestion (OTLP/HTTP + Kafka), normalisation, smart labels, Loki micro-batcher | Implemented | API-key filter and Prometheus metrics added |
+| Rolling context buffer, signature extractor, Caffeine debounce | Implemented | Buffer is per service with sequence numbers, so any slice around an event can be re-read |
+| Tier-1 client (gRPC) with fallback | Implemented | Deadline + an in-house circuit breaker (not Resilience4j) + `FallbackRuleFilter`; detector service has rule tier and optional Laya model |
+| Multi-turn controller (`NEED_MORE_LOGS`) | Implemented | The loop and limits live in our code, not in model tool-calling (see §8) |
+| Persistence, dashboard | Implemented | `severity` is currently fixed (`CRITICAL`, status `OPEN`); the model does not assign severity yet |
+| Secret / PII sanitisation before the buffer and the LLM | **Not implemented** | Planned; required before production use |
+| Retention purge, RBAC on the dashboard | **Not implemented** | Dashboard access is whatever Grafana provides |
+| Persian analysis output | **Not implemented** | Output is English only for now |
+| Tier-2 model comparison | Pending | Current model: `qwen2.5-coder:7b` via Ollama on a 6 GB GPU |
+
+## 8. Tier-2 Analysis Design (as implemented)
+
+**Flow.** `WindowAnalyzer` batches events per service (20 events or 500 ms), asks the detector, records the incident, and for NEW incidents (and RECURRING ones that still have no analysis) submits an `RcaRequest` to `RcaDispatcher`: one worker, bounded queue (50), de-duplicated per incident, so a slow model never blocks ingestion. `RootCauseAnalysisService` then runs up to 3 turns.
+
+**Model access.** Spring AI `ChatClient` against Ollama; the reply is constrained by a JSON schema (`format`). The schema is flat: `status`, `root_cause`, `remediation`, `more_logs_direction`, `more_logs_count`, `more_logs_reason`.
+
+**Context.** Turn 1 carries 30 lines before and 10 after the failing event. On `NEED_MORE_LOGS` the controller fetches at most 50 lines per request and 150 in total from the rolling buffer; the last turn is forced to `DIAGNOSED`. One repair attempt is made for invalid JSON; tolerated noise: code fences, `<think>` blocks. If all fails the incident is stored as inconclusive, never lost.
+
+**Input hygiene (what the model sees).** Found by benchmark: a 7B model blends any other error that sits in its context (6/8). Fixes (8/8): compacted stack trace with every `Caused by` kept; extracted key facts; other error events in the surrounding lines reduced to a marker with only the exception type. Trade-off: if a neighbouring error truly caused the failing one, the model sees only its type. See ADR 0006.
+
+**Quality gate.** `RcaBenchmark` (opt-in) replays real events against a real Ollama and scores "mentions the real cause" and "mentions no unrelated error". It is the regression test for any prompt or model change.
