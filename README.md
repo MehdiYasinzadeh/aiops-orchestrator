@@ -14,9 +14,9 @@
 | دریافت لاگ از Kafka (متن ساده، JSON، ECS اسپرینگ بوت) | ✅ کامل و سرتاسری تست‌شده |
 | برچسب‌گذاری هوشمند و ارسال دسته‌ای به Loki | ✅ کامل |
 | محافظت با API-Key و متریک Prometheus | ✅ کامل |
-| جدول حوادث و شمارنده اتمیک تکرار | ✅ فقط schema و repository (هنوز چیزی در آن نمی‌نویسد) |
-| بافر حلقوی زمینه و استخراج امضای خطا | ⏳ برنامه‌ریزی‌شده |
-| کلاینت لایه ۱ (`aiops-laya-detector`، gRPC) | ⏳ برنامه‌ریزی‌شده |
+| بافر حلقوی زمینه برای هر سرویس و استخراج امضای خطا | ✅ کامل |
+| کلاینت لایه ۱ (`aiops-laya-detector`، gRPC) با deadline، circuit breaker و فیلتر قواعد جایگزین | ✅ کامل و سرتاسری تست‌شده |
+| ثبت حادثه (یکتا بر اساس سرویس + امضا، شمارنده اتمیک) | ✅ کامل و سرتاسری تست‌شده |
 | ریشه‌یابی با LLM محلی (لایه ۲) | ⏳ برنامه‌ریزی‌شده |
 | داشبورد حوادث در Grafana | ⏳ برنامه‌ریزی‌شده (`aiops-observability`) |
 
@@ -36,6 +36,8 @@
 ```bash
 # ۱. زیرساخت (Postgres :5432, Kafka :9092, Loki :3100, Grafana :3000)
 cd ../aiops-observability && docker compose up -d
+
+# ۱b. detector لایه ۱ روی :50051 (راهنما: ../aiops-laya-detector/README.md). اختیاری است؛ بدون آن فیلتر قواعد محلی استفاده می‌شود.
 
 # ۲. orchestrator روی :8080 (Liquibase در اولین اجرا schema را می‌سازد)
 cd ../aiops-orchestrator
@@ -72,7 +74,9 @@ curl -X POST localhost:8080/v1/logs \
 | `AIOPS_LOKI_BATCH_SIZE`، `AIOPS_LOKI_FLUSH_INTERVAL_MS` | `100`، `1000` | ارسال دسته‌ای |
 | `AIOPS_OTLP_MAX_BODY_BYTES` | `10485760` | سقف بدنه OTLP بعد از decompress |
 | `AIOPS_DEBOUNCE_WINDOW_SECONDS`، `AIOPS_DEBOUNCE_MAX_SIZE` | `60`، `50000` | پنجره حذف خطای تکراری |
-| `AIOPS_DETECTOR_HOST` / `_PORT` | `localhost` / `50051` | detector لایه ۱ (برنامه‌ریزی‌شده) |
+| `AIOPS_DETECTOR_HOST` / `_PORT` / `_ENABLED` / `_TIMEOUT_MS` | `localhost` / `50051` / `true` / `500` | detector لایه ۱. اگر خاموش یا کند باشد، فیلتر قواعد محلی جایگزین می‌شود |
+| `AIOPS_ANALYSIS_WINDOW_SIZE`، `AIOPS_ANALYSIS_FLUSH_INTERVAL_MS` | `20`، `500` | تعداد رویداد در هر پنجره‌ی ارسالی به detector و حداکثر انتظار برای پنجره ناقص |
+| `AIOPS_BUFFER_LINES_PER_SERVICE` | `500` | تعداد خطوط زمینه در حافظه برای هر سرویس |
 | `AIOPS_LLM_ENDPOINT`، `AIOPS_LLM_MODEL` | `http://localhost:11434/api/chat`، `deepseek-r1:14b` | LLM محلی (برنامه‌ریزی‌شده) |
 
 کدهای پاسخ OTLP: `400` بدنه خراب (تکرار نکنید)، `401` کلید نادرست، `413` بدنه بزرگ، `415` encoding پشتیبانی‌نشده، `503` همراه `Retry-After` خطای موقت (دوباره بفرستید).

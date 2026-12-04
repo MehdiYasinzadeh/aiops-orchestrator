@@ -16,8 +16,8 @@
 
 	<properties>
 		<java.version>25</java.version>
-		<protobuf.version>3.25.5</protobuf.version>
-		<grpc.version>1.68.1</grpc.version>
+		<protobuf.version>4.36.2</protobuf.version>
+		<grpc.version>1.84.1</grpc.version>
 		<os-maven-plugin.version>1.7.1</os-maven-plugin.version>
 		<protobuf-maven-plugin.version>0.6.1</protobuf-maven-plugin.version>
 	</properties>
@@ -115,6 +115,12 @@
 		<dependency>
 			<groupId>com.h2database</groupId>
 			<artifactId>h2</artifactId>
+			<scope>test</scope>
+		</dependency>
+		<dependency>
+			<groupId>io.grpc</groupId>
+			<artifactId>grpc-inprocess</artifactId>
+			<version>${grpc.version}</version>
 			<scope>test</scope>
 		</dependency>
 		<dependency>

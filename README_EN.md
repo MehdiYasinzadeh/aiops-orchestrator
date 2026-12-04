@@ -14,9 +14,9 @@ Core of an on-premise AIOps platform: ingests application logs, separates real f
 | Kafka log intake (plain text, JSON, Spring Boot ECS) | ✅ done, tested end to end |
 | Smart labels + micro-batched push to Loki | ✅ done |
 | API-key protection, Prometheus metrics | ✅ done |
-| Incident table + atomic occurrence counter | ✅ schema/repository only (nothing writes it yet) |
-| Rolling context buffer, error-signature extractor | ⏳ planned |
-| Layer-1 detector client (`aiops-laya-detector`, gRPC) | ⏳ planned |
+| Rolling per-service context buffer, error-signature extractor | ✅ done |
+| Layer-1 detector client (`aiops-laya-detector`, gRPC) with deadline, circuit breaker and rule fallback | ✅ done, tested end to end |
+| Incident recording (de-duplicated per service + signature, atomic counter) | ✅ done, tested end to end |
 | Layer-2 local LLM root-cause loop | ⏳ planned |
 | Grafana incident dashboard | ⏳ planned (`aiops-observability`) |
 
@@ -36,6 +36,8 @@ Requirements: JDK 25, Docker.
 ```bash
 # 1. Infrastructure (Postgres :5432, Kafka :9092, Loki :3100, Grafana :3000)
 cd ../aiops-observability && docker compose up -d
+
+# 1b. Layer-1 detector (:50051), see ../aiops-laya-detector/README.md. Optional: without it a local rule filter is used.
 
 # 2. Orchestrator (:8080). Liquibase creates the schema on first start.
 cd ../aiops-orchestrator
@@ -72,7 +74,9 @@ All settings are in [`application.yml`](src/main/resources/application.yml) and 
 | `AIOPS_LOKI_BATCH_SIZE`, `AIOPS_LOKI_FLUSH_INTERVAL_MS` | `100`, `1000` | Micro-batching |
 | `AIOPS_OTLP_MAX_BODY_BYTES` | `10485760` | Max decompressed OTLP body |
 | `AIOPS_DEBOUNCE_WINDOW_SECONDS`, `AIOPS_DEBOUNCE_MAX_SIZE` | `60`, `50000` | Error de-duplication window |
-| `AIOPS_DETECTOR_HOST` / `_PORT` | `localhost` / `50051` | Layer-1 detector (planned) |
+| `AIOPS_DETECTOR_HOST` / `_PORT` / `_ENABLED` / `_TIMEOUT_MS` | `localhost` / `50051` / `true` / `500` | Layer-1 detector. If it is down or slow, a local rule filter takes over |
+| `AIOPS_ANALYSIS_WINDOW_SIZE`, `AIOPS_ANALYSIS_FLUSH_INTERVAL_MS` | `20`, `500` | Events per window sent to the detector, and max wait for partial windows |
+| `AIOPS_BUFFER_LINES_PER_SERVICE` | `500` | Context lines kept in memory per service |
 | `AIOPS_LLM_ENDPOINT`, `AIOPS_LLM_MODEL` | `http://localhost:11434/api/chat`, `deepseek-r1:14b` | Local LLM (planned) |
 
 OTLP error contract: `400` malformed payload (do not retry), `401` bad key, `413` too large, `415` unsupported encoding, `503` + `Retry-After` temporary failure (retry).

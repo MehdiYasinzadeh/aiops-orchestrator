@@ -1,0 +1,191 @@
+package ir.mehdiyasinzadeh.aiops.analysis;
+
+import io.micrometer.core.instrument.MeterRegistry;
+import ir.mehdiyasinzadeh.aiops.detector.DetectionResult;
+import ir.mehdiyasinzadeh.aiops.detector.DetectorClient;
+import ir.mehdiyasinzadeh.aiops.incident.IncidentOutcome;
+import ir.mehdiyasinzadeh.aiops.incident.IncidentService;
+import ir.mehdiyasinzadeh.aiops.ingestion.model.NormalizedLogEvent;
+import ir.mehdiyasinzadeh.aiops.signature.ErrorSignatureExtractor;
+import jakarta.annotation.PostConstruct;
+import jakarta.annotation.PreDestroy;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
+
+/**
+ * Groups incoming events into per-service windows (by size or time), asks the layer-1 detector
+ * whether each window contains a failure and, if so, records an incident per distinct error signature.
+ *
+ * Runs entirely off the ingestion path: {@link #submit} only appends to an in-memory list.
+ * Analysis happens on virtual threads, bounded by a semaphore; when saturated, windows are
+ * dropped (and counted) rather than slowing log intake.
+ */
+@Slf4j
+@Service
+public class WindowAnalyzer {
+
+    private final DetectorClient detector;
+    private final ErrorSignatureExtractor signatures;
+    private final IncidentService incidents;
+    private final MeterRegistry meters;
+
+    private final boolean enabled;
+    private final int windowSize;
+    private final long flushIntervalMs;
+    private final int maxPendingServices;
+    private final Semaphore inFlight;
+
+    private final Map<String, List<NormalizedLogEvent>> pending = new LinkedHashMap<>();
+    private final Object lock = new Object();
+    private final AtomicLong windowCounter = new AtomicLong();
+
+    private ExecutorService workers;
+    private ScheduledExecutorService ticker;
+
+    public WindowAnalyzer(
+            DetectorClient detector, ErrorSignatureExtractor signatures, IncidentService incidents, MeterRegistry meters,
+            @Value("${aiops.analysis.enabled:true}") boolean enabled,
+            @Value("${aiops.analysis.window-size:20}") int windowSize,
+            @Value("${aiops.analysis.flush-interval-ms:500}") long flushIntervalMs,
+            @Value("${aiops.analysis.max-concurrent-windows:8}") int maxConcurrentWindows,
+            @Value("${aiops.analysis.max-pending-services:200}") int maxPendingServices) {
+        this.detector = detector;
+        this.signatures = signatures;
+        this.incidents = incidents;
+        this.meters = meters;
+        this.enabled = enabled;
+        this.windowSize = Math.max(1, windowSize);
+        this.flushIntervalMs = Math.max(50, flushIntervalMs);
+        this.maxPendingServices = Math.max(1, maxPendingServices);
+        this.inFlight = new Semaphore(Math.max(1, maxConcurrentWindows));
+    }
+
+    @PostConstruct
+    void start() {
+        if (!enabled) {
+            log.info("WindowAnalyzer is disabled via configuration.");
+            return;
+        }
+        workers = Executors.newVirtualThreadPerTaskExecutor();
+        ticker = Executors.newSingleThreadScheduledExecutor(Thread.ofPlatform().name("window-flush").daemon().factory());
+        ticker.scheduleWithFixedDelay(this::flushAll, flushIntervalMs, flushIntervalMs, TimeUnit.MILLISECONDS);
+    }
+
+    @PreDestroy
+    void stop() {
+        if (!enabled) {
+            return;
+        }
+        ticker.shutdownNow();
+        flushAll();
+        workers.shutdown();
+        try {
+            workers.awaitTermination(5, TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    /** Non-blocking: queue the event into its service window; full windows are dispatched immediately. */
+    public void submit(NormalizedLogEvent event) {
+        if (!enabled || event == null) {
+            return;
+        }
+        List<NormalizedLogEvent> full = null;
+        synchronized (lock) {
+            String key = pending.containsKey(event.serviceName()) || pending.size() < maxPendingServices
+                    ? event.serviceName() : "other";
+            List<NormalizedLogEvent> list = pending.computeIfAbsent(key, k -> new ArrayList<>(windowSize));
+            list.add(event);
+            if (list.size() >= windowSize) {
+                full = new ArrayList<>(list);
+                list.clear();
+            }
+        }
+        if (full != null) {
+            dispatch(full);
+        }
+    }
+
+    /** Dispatches whatever is pending (called by the ticker, so low-traffic services are not delayed). */
+    void flushAll() {
+        List<List<NormalizedLogEvent>> ready = new ArrayList<>();
+        synchronized (lock) {
+            for (List<NormalizedLogEvent> list : pending.values()) {
+                if (!list.isEmpty()) {
+                    ready.add(new ArrayList<>(list));
+                    list.clear();
+                }
+            }
+        }
+        ready.forEach(this::dispatch);
+    }
+
+    private void dispatch(List<NormalizedLogEvent> window) {
+        if (!inFlight.tryAcquire()) {
+            meters.counter("aiops.windows.dropped", "reason", "saturated").increment(window.size());
+            log.warn("Analysis saturated; dropping window of {} events from {}", window.size(), window.getFirst().serviceName());
+            return;
+        }
+        workers.execute(() -> {
+            try {
+                analyze(window);
+            } catch (Exception ex) {
+                log.error("Window analysis failed", ex);
+            } finally {
+                inFlight.release();
+            }
+        });
+    }
+
+    /** Package-private so tests can run it synchronously. */
+    void analyze(List<NormalizedLogEvent> window) {
+        String service = window.getFirst().serviceName();
+        String windowId = service + "-" + windowCounter.incrementAndGet();
+        List<String> lines = window.stream().map(NormalizedLogEvent::toFormattedLogLine).toList();
+
+        DetectionResult result = detector.classify(windowId, service, lines, 0, lines.size());
+        meters.counter("aiops.windows.classified",
+                "label", result.error() ? "error" : "normal", "source", result.source().name().toLowerCase()).increment();
+        if (!result.error()) {
+            return;
+        }
+
+        // One incident per distinct signature among the genuine error events of the window.
+        Map<String, NormalizedLogEvent> bySignature = new LinkedHashMap<>();
+        for (NormalizedLogEvent event : window) {
+            if (isErrorEvent(event)) {
+                bySignature.putIfAbsent(signatures.extract(event), event);
+            }
+        }
+        if (bySignature.isEmpty()) {
+            meters.counter("aiops.windows.error_without_candidate").increment();
+            log.debug("Window {} flagged ERROR by rule '{}' but has no error-level event", windowId, result.rule());
+            return;
+        }
+        bySignature.forEach((signature, event) -> {
+            IncidentOutcome outcome = incidents.record(signature, event);
+            if (outcome == IncidentOutcome.NEW) {
+                // Root-cause analysis (layer 2, local LLM) is wired in a later step.
+                log.info("Incident {} in {} awaits root-cause analysis (window {}, rule {})",
+                        signature, service, windowId, result.rule());
+            }
+        });
+    }
+
+    private boolean isErrorEvent(NormalizedLogEvent event) {
+        return "ERROR".equals(event.level()) || "FATAL".equals(event.level()) || !event.stackTrace().isEmpty();
+    }
+}

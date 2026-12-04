@@ -49,8 +49,20 @@ aiops:
     enabled: ${AIOPS_KAFKA_ENABLED:true}
     topic: ${AIOPS_KAFKA_TOPIC:aiops.logs.raw}
   detector:
+    enabled: ${AIOPS_DETECTOR_ENABLED:true}
     host: ${AIOPS_DETECTOR_HOST:localhost}
     port: ${AIOPS_DETECTOR_PORT:50051}
+    timeout-ms: ${AIOPS_DETECTOR_TIMEOUT_MS:500}
+    failure-threshold: 5
+    open-seconds: 10
+  analysis:
+    enabled: ${AIOPS_ANALYSIS_ENABLED:true}
+    window-size: ${AIOPS_ANALYSIS_WINDOW_SIZE:20}
+    flush-interval-ms: ${AIOPS_ANALYSIS_FLUSH_INTERVAL_MS:500}
+    max-concurrent-windows: 8
+  buffer:
+    lines-per-service: ${AIOPS_BUFFER_LINES_PER_SERVICE:500}
+    max-services: 200
   loki:
     enabled: ${AIOPS_LOKI_ENABLED:true}
     url: ${AIOPS_LOKI_URL:http://localhost:3100}
