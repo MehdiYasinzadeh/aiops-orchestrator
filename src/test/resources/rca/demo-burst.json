@@ -1,0 +1,106 @@
+[
+ {
+  "level": "INFO",
+  "line": "[INFO] [main] ir.mehdiyasinzadeh.aiops.demo.AiopsDemoClientApplication - Starting AiopsDemoClientApplication using Java 25.0.5.1 with PID 42978 (/Users/mehdi/IdeaProjects/aiops-demo-client/target/classes started by mehdi in /Users/mehdi/IdeaProjects/aiops-demo-client)"
+ },
+ {
+  "level": "INFO",
+  "line": "[INFO] [main] ir.mehdiyasinzadeh.aiops.demo.AiopsDemoClientApplication - No active profile set, falling back to 1 default profile: \"default\""
+ },
+ {
+  "level": "INFO",
+  "line": "[INFO] [main] org.springframework.boot.tomcat.TomcatWebServer - Tomcat initialized with port 8081 (http)"
+ },
+ {
+  "level": "INFO",
+  "line": "[INFO] [main] org.apache.catalina.core.StandardEngine - Starting Servlet engine: [Apache Tomcat/11.0.27]"
+ },
+ {
+  "level": "INFO",
+  "line": "[INFO] [main] org.apache.catalina.core.StandardService - Starting service [Tomcat]"
+ },
+ {
+  "level": "INFO",
+  "line": "[INFO] [main] org.springframework.boot.web.context.servlet.WebApplicationContextInitializer - Root WebApplicationContext: initialization completed in 282 ms"
+ },
+ {
+  "level": "INFO",
+  "line": "[INFO] [main] org.springframework.boot.tomcat.TomcatWebServer - Tomcat started on port 8081 (http) with context path '/'"
+ },
+ {
+  "level": "INFO",
+  "line": "[INFO] [main] ir.mehdiyasinzadeh.aiops.demo.AiopsDemoClientApplication - Started AiopsDemoClientApplication in 0.652 seconds (process running for 0.757)"
+ },
+ {
+  "level": "INFO",
+  "line": "[INFO] [tomcat-handler-0] org.apache.catalina.core.ContainerBase.[Tomcat].[localhost].[/] - Initializing Spring DispatcherServlet 'dispatcherServlet'"
+ },
+ {
+  "level": "INFO",
+  "line": "[INFO] [tomcat-handler-0] org.springframework.web.servlet.DispatcherServlet - Initializing Servlet 'dispatcherServlet'"
+ },
+ {
+  "level": "INFO",
+  "line": "[INFO] [tomcat-handler-0] org.springframework.web.servlet.DispatcherServlet - Completed initialization in 1 ms"
+ },
+ {
+  "level": "INFO",
+  "line": "[INFO] [tomcat-handler-0] ir.mehdiyasinzadeh.aiops.demo.service.LogBurstSimulatorService - Transmitter request received: GET /api/v1/orders/inquiry?referenceId=5071686"
+ },
+ {
+  "level": "INFO",
+  "line": "[INFO] [tomcat-handler-0] ir.mehdiyasinzadeh.aiops.demo.service.LogBurstSimulatorService - Hibernate: select hit1_0.id, hit1_0.code, hit1_0.name from core.http_identifier_type hit1_0 where hit1_0.code=?"
+ },
+ {
+  "level": "ERROR",
+  "line": "[ERROR] [tomcat-handler-0] ir.mehdiyasinzadeh.aiops.demo.service.LogBurstSimulatorService - SQL Error: 0, SQLState: 42601 - Failed to execute query in OrderRepository\njava.sql.SQLException: ERROR: syntax error at or near \"WHERE\" in statement [select * from core.orders where]\n\tat ir.mehdiyasinzadeh.aiops.demo.service.LogBurstSimulatorService.executeInvalidSqlQuery(LogBurstSimulatorService.java:74)\n\tat ir.mehdiyasinzadeh.aiops.demo.service.LogBurstSimulatorService.triggerSqlSyntaxError(LogBurstSimulatorService.java:67)\n\tat ir.mehdiyasinzadeh.aiops.demo.service.LogBurstSimulatorService.emitBurst(LogBurstSimulatorService.java:40)\n\tat ir.mehdiyasinzadeh.aiops.demo.controller.SimulationController.simulateBurst(SimulationController.java:21)\n\tat java.base/jdk.internal.reflect.DirectMethodHandleAccessor.invoke(DirectMethodHandleAccessor.java:104)\n\tat java.base/java.lang.reflect.Method.invoke(Method.java:565)\n\tat org.springframework.web.method.support.InvocableHandlerMethod.doInvoke(InvocableHandlerMethod.java:252)\n\tat org.springframework.web.method.support.InvocableHandlerMethod.invokeForRequest(InvocableHandlerMethod.java:184)\n\tat org.springframework.web.servlet.mvc.method.annotation.ServletInvocableHandlerMethod.invokeAndHandle(ServletInvocableHandlerMethod.java:117)\n\tat org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerAdapter.invokeHandlerMethod(RequestMappingHandlerAdapter.java:938)\n\tat org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerAdapter.handleInternal(RequestMappingHandlerAdapter.java:857)\n\tat org.springframework.web.servlet.mvc.method.AbstractHandlerMethodAdapter.handle(AbstractHandlerMethodAdapter.java:86)\n\tat org.springframework.web.servlet.DispatcherServlet.doDispatch(DispatcherServlet.java:963)\n\tat org.springframework.web.servlet.DispatcherServlet.doService(DispatcherServlet.java:866)\n\tat org.springframework.web.servlet.FrameworkServlet.processRequest(FrameworkServlet.java:1001)\n\tat org.springframework.web.servlet.FrameworkServlet.doPost(FrameworkServlet.java:913)\n\tat jakarta.servlet.http.HttpServlet.service(HttpServlet.java:649)\n\tat org.springframework.web.servlet.FrameworkServlet.service(FrameworkServlet.java:872)\n\tat jakarta.servlet.http.HttpServlet.service(HttpServlet.java:710)\n\tat org.apache.catalina.core.ApplicationFilterChain.doFilter(ApplicationFilterChain.java:132)\n\tat org.apache.tomcat.websocket.server.WsFilter.doFilter(WsFilter.java:59)\n\tat org.apache.catalina.core.ApplicationFilterChain.doFilter(ApplicationFilterChain.java:111)\n\tat org.springframework.web.filter.RequestContextFilter.doFilterInternal(RequestContextFilter.java:100)\n\tat org.springframework.web.filter.OncePerRequestFilter.doFilter(OncePerRequestFilter.java:116)\n\tat org.apache.catalina.core.ApplicationFilterChain.doFilter(ApplicationFilterChain.java:111)\n\tat org.springframework.web.filter.FormContentFilter.doFilterInternal(FormContentFilter.java:93)\n\tat org.springframework.web.filter.OncePerRequestFilter.doFilter(OncePerRequestFilter.java:116)\n\tat org.apache.catalina.core.ApplicationFilterChain.doFilter(ApplicationFilterChain.java:111)\n\tat org.springframework.web.filter.ServerHttpObservationFilter.doFilterInternal(ServerHttpObservationFilter.java:113)\n\tat org.springframework.web.filter.OncePerRequestFilter.doFilter(OncePerRequestFilter.java:116)\n\tat org.apache.catalina.core.ApplicationFilterChain.doFilter(ApplicationFilterChain.java:111)\n\tat org.springframework.web.filter.CharacterEncodingFilter.doFilterInternal(CharacterEncodingFilter.java:199)\n\tat org.springframework.web.filter.OncePerRequestFilter.doFilter(OncePerRequestFilter.java:116)\n\tat org.apache.catalina.core.ApplicationFilterChain.doFilter(ApplicationFilterChain.java:111)\n\tat org.apache.catalina.core.StandardWrapperValve.invoke(StandardWrapperValve.java:164)\n\tat org.apache.catalina.core.StandardContextValve.invoke(StandardContextValve.java:77)\n\tat org.apache.catalina.authenticator.AuthenticatorBase.invoke(AuthenticatorBase.java:540)\n\tat org.apache.catalina.core.StandardHostValve.invoke(StandardHostValve.java:115)\n\tat org.apache.catalina.valves.ErrorReportValve.invoke(ErrorReportValve.java:86)\n\tat org.apache.catalina.core.StandardEngineValve.invoke(StandardEngineValve.java:71)\n\tat org.apache.catalina.connector.CoyoteAdapter.service(CoyoteAdapter.java:347)\n\tat org.apache.coyote.http11.Http11Processor.service(Http11Processor.java:411)\n\tat org.apache.coyote.AbstractProcessorLight.process(AbstractProcessorLight.java:71)\n\tat org.apache.coyote.AbstractProtocol$ConnectionHandler.process(AbstractProtocol.java:1308)\n\tat org.apache.tomcat.util.net.NioEndpoint$SocketProcessor.doRun(NioEndpoint.java:2202)\n\tat org.apache.tomcat.util.net.SocketProcessorBase.run(SocketProcessorBase.java:74)\n\tat java.base/java.lang.VirtualThread.run(VirtualThread.java:460)"
+ },
+ {
+  "level": "INFO",
+  "line": "[INFO] [tomcat-handler-0] ir.mehdiyasinzadeh.aiops.demo.service.LogBurstSimulatorService - Loaded downstream gateway configuration from ConfigServer (profile=prod)"
+ },
+ {
+  "level": "INFO",
+  "line": "[INFO] [tomcat-handler-0] ir.mehdiyasinzadeh.aiops.demo.service.LogBurstSimulatorService - Validating payload schema for batch transmission jobId=98271"
+ },
+ {
+  "level": "INFO",
+  "line": "[INFO] [tomcat-handler-0] ir.mehdiyasinzadeh.aiops.demo.service.LogBurstSimulatorService - Hibernate: select o1_0.id, o1_0.status, o1_0.updated_at from core.transmission_order o1_0 where o1_0.id=?"
+ },
+ {
+  "level": "ERROR",
+  "line": "[ERROR] [tomcat-handler-0] ir.mehdiyasinzadeh.aiops.demo.service.LogBurstSimulatorService - Failed to obtain JDBC Connection: HikariPool-1 - Connection is not available, request timed out after 30000ms.\njava.sql.SQLTransientConnectionException: HikariPool-1 - Connection is not available, request timed out after 30000ms.\n\tat ir.mehdiyasinzadeh.aiops.demo.service.LogBurstSimulatorService.acquireJdbcConnectionFromPool(LogBurstSimulatorService.java:86)\n\tat ir.mehdiyasinzadeh.aiops.demo.service.LogBurstSimulatorService.triggerDatabasePoolTimeout(LogBurstSimulatorService.java:79)\n\tat ir.mehdiyasinzadeh.aiops.demo.service.LogBurstSimulatorService.emitBurst(LogBurstSimulatorService.java:48)\n\tat ir.mehdiyasinzadeh.aiops.demo.controller.SimulationController.simulateBurst(SimulationController.java:21)\n\tat java.base/jdk.internal.reflect.DirectMethodHandleAccessor.invoke(DirectMethodHandleAccessor.java:104)\n\tat java.base/java.lang.reflect.Method.invoke(Method.java:565)\n\tat org.springframework.web.method.support.InvocableHandlerMethod.doInvoke(InvocableHandlerMethod.java:252)\n\tat org.springframework.web.method.support.InvocableHandlerMethod.invokeForRequest(InvocableHandlerMethod.java:184)\n\tat org.springframework.web.servlet.mvc.method.annotation.ServletInvocableHandlerMethod.invokeAndHandle(ServletInvocableHandlerMethod.java:117)\n\tat org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerAdapter.invokeHandlerMethod(RequestMappingHandlerAdapter.java:938)\n\tat org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerAdapter.handleInternal(RequestMappingHandlerAdapter.java:857)\n\tat org.springframework.web.servlet.mvc.method.AbstractHandlerMethodAdapter.handle(AbstractHandlerMethodAdapter.java:86)\n\tat org.springframework.web.servlet.DispatcherServlet.doDispatch(DispatcherServlet.java:963)\n\tat org.springframework.web.servlet.DispatcherServlet.doService(DispatcherServlet.java:866)\n\tat org.springframework.web.servlet.FrameworkServlet.processRequest(FrameworkServlet.java:1001)\n\tat org.springframework.web.servlet.FrameworkServlet.doPost(FrameworkServlet.java:913)\n\tat jakarta.servlet.http.HttpServlet.service(HttpServlet.java:649)\n\tat org.springframework.web.servlet.FrameworkServlet.service(FrameworkServlet.java:872)\n\tat jakarta.servlet.http.HttpServlet.service(HttpServlet.java:710)\n\tat org.apache.catalina.core.ApplicationFilterChain.doFilter(ApplicationFilterChain.java:132)\n\tat org.apache.tomcat.websocket.server.WsFilter.doFilter(WsFilter.java:59)\n\tat org.apache.catalina.core.ApplicationFilterChain.doFilter(ApplicationFilterChain.java:111)\n\tat org.springframework.web.filter.RequestContextFilter.doFilterInternal(RequestContextFilter.java:100)\n\tat org.springframework.web.filter.OncePerRequestFilter.doFilter(OncePerRequestFilter.java:116)\n\tat org.apache.catalina.core.ApplicationFilterChain.doFilter(ApplicationFilterChain.java:111)\n\tat org.springframework.web.filter.FormContentFilter.doFilterInternal(FormContentFilter.java:93)\n\tat org.springframework.web.filter.OncePerRequestFilter.doFilter(OncePerRequestFilter.java:116)\n\tat org.apache.catalina.core.ApplicationFilterChain.doFilter(ApplicationFilterChain.java:111)\n\tat org.springframework.web.filter.ServerHttpObservationFilter.doFilterInternal(ServerHttpObservationFilter.java:113)\n\tat org.springframework.web.filter.OncePerRequestFilter.doFilter(OncePerRequestFilter.java:116)\n\tat org.apache.catalina.core.ApplicationFilterChain.doFilter(ApplicationFilterChain.java:111)\n\tat org.springframework.web.filter.CharacterEncodingFilter.doFilterInternal(CharacterEncodingFilter.java:199)\n\tat org.springframework.web.filter.OncePerRequestFilter.doFilter(OncePerRequestFilter.java:116)\n\tat org.apache.catalina.core.ApplicationFilterChain.doFilter(ApplicationFilterChain.java:111)\n\tat org.apache.catalina.core.StandardWrapperValve.invoke(StandardWrapperValve.java:164)\n\tat org.apache.catalina.core.StandardContextValve.invoke(StandardContextValve.java:77)\n\tat org.apache.catalina.authenticator.AuthenticatorBase.invoke(AuthenticatorBase.java:540)\n\tat org.apache.catalina.core.StandardHostValve.invoke(StandardHostValve.java:115)\n\tat org.apache.catalina.valves.ErrorReportValve.invoke(ErrorReportValve.java:86)\n\tat org.apache.catalina.core.StandardEngineValve.invoke(StandardEngineValve.java:71)\n\tat org.apache.catalina.connector.CoyoteAdapter.service(CoyoteAdapter.java:347)\n\tat org.apache.coyote.http11.Http11Processor.service(Http11Processor.java:411)\n\tat org.apache.coyote.AbstractProcessorLight.process(AbstractProcessorLight.java:71)\n\tat org.apache.coyote.AbstractProtocol$ConnectionHandler.process(AbstractProtocol.java:1308)\n\tat org.apache.tomcat.util.net.NioEndpoint$SocketProcessor.doRun(NioEndpoint.java:2202)\n\tat org.apache.tomcat.util.net.SocketProcessorBase.run(SocketProcessorBase.java:74)\n\tat java.base/java.lang.VirtualThread.run(VirtualThread.java:460)"
+ },
+ {
+  "level": "INFO",
+  "line": "[INFO] [tomcat-handler-0] ir.mehdiyasinzadeh.aiops.demo.service.LogBurstSimulatorService - Dispatched outbound HTTP transmission to partner gateway (status=200, duration=42ms)"
+ },
+ {
+  "level": "INFO",
+  "line": "[INFO] [tomcat-handler-0] ir.mehdiyasinzadeh.aiops.demo.service.LogBurstSimulatorService - Updated transmission audit state to COMPLETED for referenceId=5071686"
+ },
+ {
+  "level": "INFO",
+  "line": "[INFO] [tomcat-handler-0] ir.mehdiyasinzadeh.aiops.demo.service.LogBurstSimulatorService - Caffeine cache lookup hit for identifier_code=TX_STANDARD"
+ },
+ {
+  "level": "ERROR",
+  "line": "[ERROR] [tomcat-handler-0] ir.mehdiyasinzadeh.aiops.demo.service.LogBurstSimulatorService - Unhandled NullPointerException in TransmissionDispatcher.dispatchPayload\njava.lang.NullPointerException: Cannot invoke \"String.trim()\" because \"targetPayload\" is null\n\tat ir.mehdiyasinzadeh.aiops.demo.service.LogBurstSimulatorService.triggerProgrammerNullPointerError(LogBurstSimulatorService.java:93)\n\tat ir.mehdiyasinzadeh.aiops.demo.service.LogBurstSimulatorService.emitBurst(LogBurstSimulatorService.java:56)\n\tat ir.mehdiyasinzadeh.aiops.demo.controller.SimulationController.simulateBurst(SimulationController.java:21)\n\tat java.base/jdk.internal.reflect.DirectMethodHandleAccessor.invoke(DirectMethodHandleAccessor.java:104)\n\tat java.base/java.lang.reflect.Method.invoke(Method.java:565)\n\tat org.springframework.web.method.support.InvocableHandlerMethod.doInvoke(InvocableHandlerMethod.java:252)\n\tat org.springframework.web.method.support.InvocableHandlerMethod.invokeForRequest(InvocableHandlerMethod.java:184)\n\tat org.springframework.web.servlet.mvc.method.annotation.ServletInvocableHandlerMethod.invokeAndHandle(ServletInvocableHandlerMethod.java:117)\n\tat org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerAdapter.invokeHandlerMethod(RequestMappingHandlerAdapter.java:938)\n\tat org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerAdapter.handleInternal(RequestMappingHandlerAdapter.java:857)\n\tat org.springframework.web.servlet.mvc.method.AbstractHandlerMethodAdapter.handle(AbstractHandlerMethodAdapter.java:86)\n\tat org.springframework.web.servlet.DispatcherServlet.doDispatch(DispatcherServlet.java:963)\n\tat org.springframework.web.servlet.DispatcherServlet.doService(DispatcherServlet.java:866)\n\tat org.springframework.web.servlet.FrameworkServlet.processRequest(FrameworkServlet.java:1001)\n\tat org.springframework.web.servlet.FrameworkServlet.doPost(FrameworkServlet.java:913)\n\tat jakarta.servlet.http.HttpServlet.service(HttpServlet.java:649)\n\tat org.springframework.web.servlet.FrameworkServlet.service(FrameworkServlet.java:872)\n\tat jakarta.servlet.http.HttpServlet.service(HttpServlet.java:710)\n\tat org.apache.catalina.core.ApplicationFilterChain.doFilter(ApplicationFilterChain.java:132)\n\tat org.apache.tomcat.websocket.server.WsFilter.doFilter(WsFilter.java:59)\n\tat org.apache.catalina.core.ApplicationFilterChain.doFilter(ApplicationFilterChain.java:111)\n\tat org.springframework.web.filter.RequestContextFilter.doFilterInternal(RequestContextFilter.java:100)\n\tat org.springframework.web.filter.OncePerRequestFilter.doFilter(OncePerRequestFilter.java:116)\n\tat org.apache.catalina.core.ApplicationFilterChain.doFilter(ApplicationFilterChain.java:111)\n\tat org.springframework.web.filter.FormContentFilter.doFilterInternal(FormContentFilter.java:93)\n\tat org.springframework.web.filter.OncePerRequestFilter.doFilter(OncePerRequestFilter.java:116)\n\tat org.apache.catalina.core.ApplicationFilterChain.doFilter(ApplicationFilterChain.java:111)\n\tat org.springframework.web.filter.ServerHttpObservationFilter.doFilterInternal(ServerHttpObservationFilter.java:113)\n\tat org.springframework.web.filter.OncePerRequestFilter.doFilter(OncePerRequestFilter.java:116)\n\tat org.apache.catalina.core.ApplicationFilterChain.doFilter(ApplicationFilterChain.java:111)\n\tat org.springframework.web.filter.CharacterEncodingFilter.doFilterInternal(CharacterEncodingFilter.java:199)\n\tat org.springframework.web.filter.OncePerRequestFilter.doFilter(OncePerRequestFilter.java:116)\n\tat org.apache.catalina.core.ApplicationFilterChain.doFilter(ApplicationFilterChain.java:111)\n\tat org.apache.catalina.core.StandardWrapperValve.invoke(StandardWrapperValve.java:164)\n\tat org.apache.catalina.core.StandardContextValve.invoke(StandardContextValve.java:77)\n\tat org.apache.catalina.authenticator.AuthenticatorBase.invoke(AuthenticatorBase.java:540)\n\tat org.apache.catalina.core.StandardHostValve.invoke(StandardHostValve.java:115)\n\tat org.apache.catalina.valves.ErrorReportValve.invoke(ErrorReportValve.java:86)\n\tat org.apache.catalina.core.StandardEngineValve.invoke(StandardEngineValve.java:71)\n\tat org.apache.catalina.connector.CoyoteAdapter.service(CoyoteAdapter.java:347)\n\tat org.apache.coyote.http11.Http11Processor.service(Http11Processor.java:411)\n\tat org.apache.coyote.AbstractProcessorLight.process(AbstractProcessorLight.java:71)\n\tat org.apache.coyote.AbstractProtocol$ConnectionHandler.process(AbstractProtocol.java:1308)\n\tat org.apache.tomcat.util.net.NioEndpoint$SocketProcessor.doRun(NioEndpoint.java:2202)\n\tat org.apache.tomcat.util.net.SocketProcessorBase.run(SocketProcessorBase.java:74)\n\tat java.base/java.lang.VirtualThread.run(VirtualThread.java:460)"
+ },
+ {
+  "level": "INFO",
+  "line": "[INFO] [tomcat-handler-0] ir.mehdiyasinzadeh.aiops.demo.service.LogBurstSimulatorService - Flushed transaction metrics snapshot for api-transmitter-demo"
+ },
+ {
+  "level": "INFO",
+  "line": "[INFO] [tomcat-handler-0] ir.mehdiyasinzadeh.aiops.demo.service.LogBurstSimulatorService - Request processing finished cleanly for correlationId=208861"
+ },
+ {
+  "level": "INFO",
+  "line": "[INFO] [SpringApplicationShutdownHook] org.springframework.boot.tomcat.GracefulShutdown - Commencing graceful shutdown. Waiting for active requests to complete"
+ },
+ {
+  "level": "INFO",
+  "line": "[INFO] [tomcat-shutdown] org.springframework.boot.tomcat.GracefulShutdown - Graceful shutdown complete"
+ }
+]

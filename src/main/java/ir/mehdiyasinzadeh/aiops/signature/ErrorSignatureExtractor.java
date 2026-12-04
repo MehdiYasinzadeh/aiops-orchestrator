@@ -23,11 +23,6 @@ public class ErrorSignatureExtractor {
     private static final Pattern EXCEPTION = Pattern.compile("([A-Za-z_$][\\w$]*(?:\\.[A-Za-z_$][\\w$]*)*(?:Exception|Error|Throwable))");
     private static final Pattern CAUSED_BY = Pattern.compile("^\\s*Caused by:\\s*(\\S+?)(?::|\\s|$)");
     private static final Pattern FRAME = Pattern.compile("^\\s*at\\s+([\\w$.<>]+)\\.([\\w$<>]+)\\(");
-    private static final List<String> FRAMEWORK_PREFIXES = List.of(
-            "java.", "javax.", "jakarta.", "jdk.", "sun.", "com.sun.",
-            "org.springframework.", "org.hibernate.", "org.apache.", "org.postgresql.", "org.h2.",
-            "com.zaxxer.", "io.netty.", "io.micrometer.", "io.grpc.", "com.fasterxml.", "tools.jackson.",
-            "reactor.", "kotlin.", "org.eclipse.", "org.jboss.", "ch.qos.logback.", "org.slf4j.");
 
     public String extract(NormalizedLogEvent event) {
         List<String> trace = event.stackTrace();
@@ -75,7 +70,7 @@ public class ErrorSignatureExtractor {
             if (firstFrame == null) {
                 firstFrame = frame;
             }
-            if (!isFramework(clazz)) {
+            if (!FrameworkPackages.isFramework(clazz)) {
                 return frame;
             }
         }
@@ -83,15 +78,6 @@ public class ErrorSignatureExtractor {
             return firstFrame;
         }
         return loggerName != null && !loggerName.isBlank() ? simpleName(loggerName) : null;
-    }
-
-    private boolean isFramework(String className) {
-        for (String prefix : FRAMEWORK_PREFIXES) {
-            if (className.startsWith(prefix)) {
-                return true;
-            }
-        }
-        return false;
     }
 
     private static String simpleName(String qualified) {
