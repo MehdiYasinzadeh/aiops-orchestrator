@@ -1,0 +1,19 @@
+databaseChangeLog:
+  - changeSet:
+      id: 002-incident-unique-per-service
+      author: mehdi_yasinzadeh
+      comment: >
+        An incident is identified by (service_name, incident_signature) instead of the
+        signature alone, so the same exception in two services does not collide.
+        The old single-column unique constraint (auto-named by PostgreSQL) and the
+        redundant plain index are replaced.
+      changes:
+        - sql:
+            sql: ALTER TABLE incidents DROP CONSTRAINT IF EXISTS incidents_incident_signature_key
+        - dropIndex:
+            indexName: idx_incidents_signature
+            tableName: incidents
+        - addUniqueConstraint:
+            tableName: incidents
+            columnNames: service_name, incident_signature
+            constraintName: uk_incidents_service_signature

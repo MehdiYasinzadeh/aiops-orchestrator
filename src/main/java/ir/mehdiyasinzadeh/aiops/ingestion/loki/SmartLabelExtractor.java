@@ -1,11 +1,14 @@
 package ir.mehdiyasinzadeh.aiops.ingestion.loki;
 
 import ir.mehdiyasinzadeh.aiops.ingestion.model.NormalizedLogEvent;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Extracts low-cardinality labels from log events for efficient Grafana Loki indexing.
@@ -15,10 +18,22 @@ import java.util.Map;
 @Component
 public class SmartLabelExtractor {
 
+    static final int MAX_LABEL_VALUE_LENGTH = 64;
+    static final String OVERFLOW_VALUE = "other";
+
+    // Untrusted input must not be able to explode Loki's stream cardinality.
+    @Value("${aiops.loki.max-services:200}")
+    private int maxServices = 200;
+    @Value("${aiops.loki.max-environments:50}")
+    private int maxEnvironments = 50;
+
+    private final Set<String> knownServices = ConcurrentHashMap.newKeySet();
+    private final Set<String> knownEnvironments = ConcurrentHashMap.newKeySet();
+
     public Map<String, String> extractLabels(NormalizedLogEvent event) {
         Map<String, String> labels = new LinkedHashMap<>();
-        labels.put("service", sanitizeLabelValue(event.serviceName(), "unknown-service"));
-        labels.put("env", sanitizeLabelValue(event.environment(), "default"));
+        labels.put("service", bounded(sanitizeLabelValue(event.serviceName(), "unknown-service"), knownServices, maxServices));
+        labels.put("env", bounded(sanitizeLabelValue(event.environment(), "default"), knownEnvironments, maxEnvironments));
         labels.put("level", normalizeLevel(event.level()));
         labels.put("category", detectCategory(event));
         return labels;
@@ -88,6 +103,24 @@ public class SmartLabelExtractor {
         if (value == null || value.isBlank()) {
             return fallback;
         }
-        return value.trim().toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9_\\-.]", "_");
+        String clean = value.trim().toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9_\\-.]", "_");
+        return clean.length() > MAX_LABEL_VALUE_LENGTH ? clean.substring(0, MAX_LABEL_VALUE_LENGTH) : clean;
+    }
+
+    /** Admits a value only while fewer than {@code limit} distinct values are known; others collapse to "other". */
+    private String bounded(String value, Set<String> known, int limit) {
+        if (known.contains(value)) {
+            return value;
+        }
+        synchronized (known) {
+            if (known.contains(value)) {
+                return value;
+            }
+            if (known.size() < limit) {
+                known.add(value);
+                return value;
+            }
+        }
+        return OVERFLOW_VALUE;
     }
 }

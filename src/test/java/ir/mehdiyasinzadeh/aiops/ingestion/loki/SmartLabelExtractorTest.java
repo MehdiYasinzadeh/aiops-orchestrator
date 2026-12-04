@@ -113,4 +113,22 @@ class SmartLabelExtractorTest {
         assertEquals("general", labels.get("category"));
         assertEquals("INFO", labels.get("level"));
     }
+
+    @Test
+    @DisplayName("Caps label length and distinct services to protect Loki cardinality")
+    void capsLabelCardinality() {
+        var extractor = new SmartLabelExtractor();
+        org.springframework.test.util.ReflectionTestUtils.setField(extractor, "maxServices", 2);
+
+        String longName = "x".repeat(500);
+        var longEvent = new NormalizedLogEvent(Instant.now(), longName, "prod", "INFO", "t", "L", "m", List.of(), "KAFKA");
+        assertEquals(64, extractor.extractLabels(longEvent).get("service").length());
+
+        for (String svc : List.of("svc-b", "svc-c", "svc-d")) {
+            var e = new NormalizedLogEvent(Instant.now(), svc, "prod", "INFO", "t", "L", "m", List.of(), "KAFKA");
+            String label = extractor.extractLabels(e).get("service");
+            // slot 1 was taken by the long name, slot 2 by svc-b; everything after collapses
+            assertEquals(svc.equals("svc-b") ? "svc-b" : "other", label);
+        }
+    }
 }

@@ -26,14 +26,6 @@ spring:
     change-log: classpath:db/changelog/db.changelog-master.yaml
     enabled: ${SPRING_LIQUIBASE_ENABLED:true}
 
-  cache:
-    type: caffeine
-    cache-names:
-      - incidentDebounce
-      - errorSignatures
-    caffeine:
-      spec: maximumSize=50000,expireAfterWrite=60s
-
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
     consumer:
@@ -43,6 +35,16 @@ spring:
       value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
 
 aiops:
+  security:
+    # Shared secret for /v1/** and /actuator/** (except health). Send as "Authorization: Bearer <key>"
+    # or "X-API-Key: <key>". Empty = authentication disabled (local development only).
+    api-key: ${AIOPS_API_KEY:}
+  otlp:
+    max-body-bytes: ${AIOPS_OTLP_MAX_BODY_BYTES:10485760}
+  debounce:
+    provider: caffeine
+    window-seconds: ${AIOPS_DEBOUNCE_WINDOW_SECONDS:60}
+    max-size: ${AIOPS_DEBOUNCE_MAX_SIZE:50000}
   kafka:
     enabled: ${AIOPS_KAFKA_ENABLED:true}
     topic: ${AIOPS_KAFKA_TOPIC:aiops.logs.raw}
@@ -65,4 +67,4 @@ management:
         include: health,info,metrics,prometheus
   endpoint:
     health:
-      show-details: when_authorized
+      show-details: never

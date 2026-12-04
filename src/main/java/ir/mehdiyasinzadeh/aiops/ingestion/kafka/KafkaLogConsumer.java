@@ -58,13 +58,14 @@ public class KafkaLogConsumer {
 
     private NormalizedLogEvent fromJson(JsonNode root) {
         Instant timestamp = parseTimestamp(firstNode(root, "@timestamp", "timestamp", "time", "timestamp_epoch_ms"));
-        String service = firstText(root, "service", "serviceName", "service_name", "application", "app");
-        String env = firstText(root, "env", "environment");
-        String level = firstText(root, "level", "log_level", "severity");
-        String thread = firstText(root, "thread", "thread_name", "threadName");
-        String logger = firstText(root, "logger", "logger_name", "loggerName");
+        String service = firstText(root, "service", "serviceName", "service_name", "service.name", "application", "app");
+        String env = firstText(root, "env", "environment", "service.environment");
+        String level = firstText(root, "level", "log_level", "log.level", "severity");
+        String thread = firstText(root, "thread", "thread_name", "threadName", "process.thread.name");
+        String logger = firstText(root, "logger", "logger_name", "loggerName", "log.logger");
         String message = firstText(root, "message", "msg", "log");
-        List<String> stackTrace = parseStackTrace(firstNode(root, "stack_trace", "stackTrace", "exception", "throwable"));
+        List<String> stackTrace = parseStackTrace(firstNode(root, "stack_trace", "stackTrace", "error.stack_trace",
+                "exception", "throwable"));
 
         return new NormalizedLogEvent(
                 timestamp,
@@ -109,7 +110,17 @@ public class KafkaLogConsumer {
 
     private JsonNode firstNode(JsonNode root, String... keys) {
         for (String key : keys) {
+            // Flat key first (ECS "log.level" is emitted as a literal dotted key), then nested path
             JsonNode node = root.get(key);
+            if ((node == null || node.isNull()) && key.indexOf('.') > 0) {
+                node = root;
+                for (String part : key.split("\\.")) {
+                    node = node.get(part);
+                    if (node == null) {
+                        break;
+                    }
+                }
+            }
             if (node != null && !node.isNull()) {
                 return node;
             }
@@ -157,7 +168,7 @@ public class KafkaLogConsumer {
         List<String> result = new ArrayList<>();
         if (node.isArray()) {
             for (JsonNode item : node) {
-                String line = item.asText("");
+                String line = item.isString() ? item.asText("") : item.toString();
                 if (!line.isBlank()) {
                     result.add(line);
                 }
@@ -166,6 +177,19 @@ public class KafkaLogConsumer {
             String raw = node.asText("");
             if (!raw.isBlank()) {
                 result.addAll(Arrays.asList(raw.split("\\R")));
+            }
+        } else if (node.isObject()) {
+            // Structured exception object, e.g. {"class": "...", "message": "...", "stacktrace": "..."|[...]}
+            String type = firstText(node, "class", "exception_class", "type", "error.type");
+            String msg = firstText(node, "message", "exception_message");
+            if (type != null) {
+                result.add(msg != null ? type + ": " + msg : type);
+            } else if (msg != null) {
+                result.add(msg);
+            }
+            JsonNode frames = firstNode(node, "stacktrace", "stackTrace", "stack_trace", "frames");
+            if (frames != null && !frames.isObject()) {
+                result.addAll(parseStackTrace(frames));
             }
         }
         return result;

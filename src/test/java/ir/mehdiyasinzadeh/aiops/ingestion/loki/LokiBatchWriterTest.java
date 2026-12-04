@@ -40,4 +40,31 @@ class LokiBatchWriterTest {
         assertEquals("1700000000123000000", payload.streams().get(0).values().get(0).get(0));
         assertEquals(1, payload.streams().get(1).values().size());
     }
+
+    @Test
+    @DisplayName("Retries only transient failures (5xx/429/network), not 4xx rejections")
+    void retriesOnlyTransientErrors() {
+        var notRetryable = org.springframework.web.client.HttpClientErrorException.create(
+                org.springframework.http.HttpStatus.BAD_REQUEST, "bad", org.springframework.http.HttpHeaders.EMPTY, new byte[0], null);
+        var tooMany = org.springframework.web.client.HttpClientErrorException.create(
+                org.springframework.http.HttpStatus.TOO_MANY_REQUESTS, "slow", org.springframework.http.HttpHeaders.EMPTY, new byte[0], null);
+        var serverError = org.springframework.web.client.HttpServerErrorException.create(
+                org.springframework.http.HttpStatus.BAD_GATEWAY, "bad gw", org.springframework.http.HttpHeaders.EMPTY, new byte[0], null);
+
+        org.junit.jupiter.api.Assertions.assertFalse(LokiBatchWriter.isRetryable(notRetryable));
+        org.junit.jupiter.api.Assertions.assertTrue(LokiBatchWriter.isRetryable(tooMany));
+        org.junit.jupiter.api.Assertions.assertTrue(LokiBatchWriter.isRetryable(serverError));
+        org.junit.jupiter.api.Assertions.assertTrue(LokiBatchWriter.isRetryable(new RuntimeException("connection refused")));
+    }
+
+    @Test
+    @DisplayName("Counts a dropped event when the queue rejects it")
+    void flushFailureIsCountedAsDropped() {
+        // Unreachable port + 4xx-like failure path: use a closed port so the push fails fast.
+        var writer = new LokiBatchWriter(new SmartLabelExtractor(), RestClient.builder(),
+                "http://127.0.0.1:1", true, 10, 100);
+        var event = new NormalizedLogEvent(Instant.now(), "svc", "prod", "ERROR", "t", "L", "m", List.of(), "KAFKA");
+        writer.flushBatch(List.of(event));
+        assertEquals(1, writer.droppedEvents());
+    }
 }

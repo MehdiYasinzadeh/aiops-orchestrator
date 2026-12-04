@@ -71,4 +71,58 @@ class KafkaLogConsumerTest {
         consumer.consume(rawText);
         verify(pipeline).ingest(any(NormalizedLogEvent.class));
     }
+
+    @Test
+    @DisplayName("Parses Spring Boot ECS structured logging (flat dotted keys)")
+    void parsesEcsPayload() {
+        String json = """
+                {
+                  "@timestamp": "2026-11-27T12:00:00Z",
+                  "log.level": "ERROR",
+                  "process.thread.name": "http-nio-8080-exec-1",
+                  "service.name": "order-service",
+                  "service.environment": "staging",
+                  "log.logger": "ir.mehdi.OrderRepository",
+                  "message": "Insert failed",
+                  "error.stack_trace": "java.sql.SQLException: boom\\n\\tat ir.mehdi.OrderRepository.save(OrderRepository.java:10)"
+                }
+                """;
+
+        consumer.consume(json);
+
+        verify(pipeline).ingest(Mockito.argThat(event ->
+                event.serviceName().equals("order-service")
+                        && event.environment().equals("staging")
+                        && event.level().equals("ERROR")
+                        && event.threadName().equals("http-nio-8080-exec-1")
+                        && event.loggerName().equals("ir.mehdi.OrderRepository")
+                        && event.stackTrace().size() == 2
+        ));
+    }
+
+    @Test
+    @DisplayName("Parses nested ECS objects and structured exception objects")
+    void parsesNestedAndObjectException() {
+        String json = """
+                {
+                  "log": {"level": "WARN", "logger": "ir.mehdi.Foo"},
+                  "service": {"name": "billing"},
+                  "message": "x",
+                  "exception": {
+                    "class": "java.lang.NullPointerException",
+                    "message": "npe here",
+                    "stacktrace": ["at ir.mehdi.Foo.bar(Foo.java:1)", "at ir.mehdi.Foo.baz(Foo.java:2)"]
+                  }
+                }
+                """;
+
+        consumer.consume(json);
+
+        verify(pipeline).ingest(Mockito.argThat(event ->
+                event.level().equals("WARN")
+                        && event.loggerName().equals("ir.mehdi.Foo")
+                        && event.stackTrace().size() == 3
+                        && event.stackTrace().getFirst().equals("java.lang.NullPointerException: npe here")
+        ));
+    }
 }

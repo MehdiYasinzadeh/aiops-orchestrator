@@ -1,11 +1,13 @@
 package ir.mehdiyasinzadeh.aiops.ingestion.loki;
 
 import ir.mehdiyasinzadeh.aiops.ingestion.model.NormalizedLogEvent;
+import io.micrometer.core.instrument.MeterRegistry;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
+import org.springframework.web.client.HttpStatusCodeException;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
 
@@ -18,6 +20,7 @@ import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Asynchronous micro-batching writer that ships normalized, smart-labeled log events
@@ -36,6 +39,8 @@ public class LokiBatchWriter {
 
     private final BlockingQueue<NormalizedLogEvent> queue = new LinkedBlockingQueue<>(100_000);
     private final AtomicBoolean running = new AtomicBoolean(false);
+    private final AtomicLong droppedEvents = new AtomicLong();
+    private volatile MeterRegistry meterRegistry;
     private Thread flusherThread;
 
     @org.springframework.beans.factory.annotation.Autowired
@@ -63,6 +68,24 @@ public class LokiBatchWriter {
         this.flushIntervalMs = Math.max(100, flushIntervalMs);
     }
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setMeterRegistry(MeterRegistry meterRegistry) {
+        this.meterRegistry = meterRegistry;
+    }
+
+    /** Total log events dropped (queue full or Loki push failed) since startup. */
+    public long droppedEvents() {
+        return droppedEvents.get();
+    }
+
+    private void recordDropped(int count, String reason) {
+        droppedEvents.addAndGet(count);
+        MeterRegistry registry = meterRegistry;
+        if (registry != null) {
+            registry.counter("aiops.loki.dropped.events", "reason", reason).increment(count);
+        }
+    }
+
     @PostConstruct
     public void start() {
         if (!enabled) {
@@ -80,11 +103,20 @@ public class LokiBatchWriter {
 
     @PreDestroy
     public void stop() {
+        // Let the flusher finish its in-flight batch (it stops polling once running=false),
+        // then drain whatever is still queued. Interrupt only if it does not finish in time.
         running.set(false);
         if (flusherThread != null) {
-            flusherThread.interrupt();
+            try {
+                flusherThread.join(flushIntervalMs + 5_000);
+                if (flusherThread.isAlive()) {
+                    flusherThread.interrupt();
+                    flusherThread.join(1_000);
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
         }
-        // Drain remaining logs on graceful shutdown
         List<NormalizedLogEvent> remaining = new ArrayList<>();
         queue.drainTo(remaining);
         if (!remaining.isEmpty() && enabled) {
@@ -98,6 +130,7 @@ public class LokiBatchWriter {
         }
         boolean offered = queue.offer(event);
         if (!offered) {
+            recordDropped(1, "queue_full");
             log.warn("Loki ingestion queue is full (capacity=100000); dropping log event from service={}",
                     event.serviceName());
         }
@@ -143,19 +176,35 @@ public class LokiBatchWriter {
                         .toBodilessEntity();
                 return;
             } catch (Exception ex) {
-                if (attempt == maxAttempts) {
-                    log.warn("Failed to push {} log events to Loki at {} after {} attempts: {}",
-                            events.size(), lokiPushUrl, maxAttempts, ex.getMessage());
-                } else {
-                    try {
-                        Thread.sleep(200L * attempt);
-                    } catch (InterruptedException ie) {
-                        Thread.currentThread().interrupt();
-                        return;
-                    }
+                boolean retryable = isRetryable(ex);
+                if (!retryable || attempt == maxAttempts) {
+                    recordDropped(events.size(), retryable ? "push_failed" : "rejected");
+                    log.warn("Failed to push {} log events to Loki at {} (attempt {}/{}, {}): {}",
+                            events.size(), lokiPushUrl, attempt, maxAttempts,
+                            retryable ? "retries exhausted" : "non-retryable", ex.getMessage());
+                    return;
+                }
+                try {
+                    Thread.sleep(200L * attempt);
+                } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                    recordDropped(events.size(), "interrupted");
+                    return;
                 }
             }
         }
+    }
+
+    /**
+     * Retry only transient failures: network errors, 429 and 5xx. Other 4xx responses
+     * (malformed payload, entries too old/out of order) will never succeed on retry.
+     */
+    static boolean isRetryable(Exception ex) {
+        if (ex instanceof HttpStatusCodeException http) {
+            int code = http.getStatusCode().value();
+            return code == 429 || code >= 500;
+        }
+        return true;
     }
 
     /**
