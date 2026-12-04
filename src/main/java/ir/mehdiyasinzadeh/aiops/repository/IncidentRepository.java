@@ -38,5 +38,24 @@ public interface IncidentRepository extends JpaRepository<IncidentEntity, Long> 
 
     List<IncidentEntity> findByServiceName(String serviceName);
 
+    boolean existsByServiceNameAndIncidentSignatureAndRootCauseSummaryIsNull(String serviceName, String incidentSignature);
+
     List<IncidentEntity> findByStatus(String status);
+
+    /** Stores the AI root-cause analysis for an incident. */
+    @Transactional
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("""
+            update IncidentEntity i
+               set i.rootCauseSummary = :rootCause,
+                   i.actionableRemediation = :remediation,
+                   i.diagnosticTurns = :turns
+             where i.serviceName = :serviceName
+               and i.incidentSignature = :signature
+            """)
+    int updateAnalysis(@Param("serviceName") String serviceName,
+                       @Param("signature") String signature,
+                       @Param("rootCause") String rootCause,
+                       @Param("remediation") String remediation,
+                       @Param("turns") int turns);
 }

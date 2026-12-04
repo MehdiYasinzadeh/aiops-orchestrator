@@ -61,4 +61,16 @@ class IncidentRepositoryTest {
         assertEquals(1 + threads * perThread, saved.getOccurrenceCount());
         assertEquals(0, repository.incrementOccurrence("svc-c", "does-not-exist", Instant.now()));
     }
+
+    @Test
+    @DisplayName("updateAnalysis stores root cause, remediation and turn count")
+    void updateAnalysis() {
+        repository.save(incident("svc-d", "NPE@Foo.bar"));
+        assertEquals(1, repository.updateAnalysis("svc-d", "NPE@Foo.bar", "The cache was never initialised.", "1. Initialise it.", 2));
+        var saved = repository.findByServiceNameAndIncidentSignature("svc-d", "NPE@Foo.bar").orElseThrow();
+        assertEquals("The cache was never initialised.", saved.getRootCauseSummary());
+        assertEquals("1. Initialise it.", saved.getActionableRemediation());
+        assertEquals(2, saved.getDiagnosticTurns());
+        assertEquals(0, repository.updateAnalysis("svc-d", "missing", "x", "y", 1));
+    }
 }

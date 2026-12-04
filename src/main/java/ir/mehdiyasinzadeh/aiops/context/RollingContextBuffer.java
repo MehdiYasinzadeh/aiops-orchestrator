@@ -53,6 +53,21 @@ public class RollingContextBuffer {
         return ring == null ? List.of() : ring.range(sequence, before + 1, after);
     }
 
+    /** A contiguous run of buffered lines with the sequence numbers it covers (inclusive). */
+    public record Slice(long startSeq, long endSeq, List<String> lines) {
+        public static final Slice EMPTY = new Slice(0, -1, List.of());
+
+        public boolean isEmpty() {
+            return lines.isEmpty();
+        }
+    }
+
+    /** Lines with sequence in [fromSeq, toSeq], clipped to what is still retained. */
+    public Slice slice(String service, long fromSeq, long toSeq) {
+        Ring ring = rings.get(keyOf(service));
+        return ring == null ? Slice.EMPTY : ring.slice(fromSeq, toSeq);
+    }
+
     public int trackedServices() {
         return rings.size();
     }
@@ -77,6 +92,20 @@ public class RollingContextBuffer {
             lastSeq++;
             lines[(int) ((lastSeq - 1) % lines.length)] = line;
             return lastSeq;
+        }
+
+        synchronized Slice slice(long from, long to) {
+            long oldestRetained = Math.max(1, lastSeq - lines.length + 1);
+            long start = Math.max(from, oldestRetained);
+            long end = Math.min(to, lastSeq);
+            if (start > end) {
+                return Slice.EMPTY;
+            }
+            List<String> out = new ArrayList<>((int) (end - start + 1));
+            for (long q = start; q <= end; q++) {
+                out.add(lines[(int) ((q - 1) % lines.length)]);
+            }
+            return new Slice(start, end, out);
         }
 
         /** Lines with sequence in (to - count, to + after], clipped to what is still retained. */

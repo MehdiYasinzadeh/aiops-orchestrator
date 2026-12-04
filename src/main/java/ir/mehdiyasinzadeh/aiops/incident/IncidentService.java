@@ -78,6 +78,16 @@ public class IncidentService {
         }
     }
 
+    /** True while an incident has no root-cause analysis yet (never analysed, or the model failed earlier). */
+    public boolean needsAnalysis(String service, String signature) {
+        return repository.existsByServiceNameAndIncidentSignatureAndRootCauseSummaryIsNull(service, signature);
+    }
+
+    /** Persists the AI analysis (root cause + remediation) of an incident. */
+    public boolean saveAnalysis(String service, String signature, String rootCause, String remediation, int turns) {
+        return repository.updateAnalysis(service, signature, rootCause, remediation, turns) > 0;
+    }
+
     private String stackTraceOf(NormalizedLogEvent event) {
         String text = event.message() + (event.stackTrace().isEmpty() ? "" : "\n" + String.join("\n", event.stackTrace()));
         return text.length() > MAX_STACK_TRACE_CHARS ? text.substring(0, MAX_STACK_TRACE_CHARS) : text;

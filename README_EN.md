@@ -17,8 +17,8 @@ Core of an on-premise AIOps platform: ingests application logs, separates real f
 | Rolling per-service context buffer, error-signature extractor | ✅ done |
 | Layer-1 detector client (`aiops-laya-detector`, gRPC) with deadline, circuit breaker and rule fallback | ✅ done, tested end to end |
 | Incident recording (de-duplicated per service + signature, atomic counter) | ✅ done, tested end to end |
-| Layer-2 local LLM root-cause loop | ⏳ planned |
-| Grafana incident dashboard | ⏳ planned (`aiops-observability`) |
+| Layer-2 root-cause analysis with a local LLM (Spring AI + Ollama, English, up to 3 turns with `NEED_MORE_LOGS`) | ✅ done, tested end to end on a real Ollama server |
+| Grafana incident dashboard | ✅ done (`aiops-observability`) |
 
 ## Related repositories
 
@@ -77,7 +77,7 @@ All settings are in [`application.yml`](src/main/resources/application.yml) and 
 | `AIOPS_DETECTOR_HOST` / `_PORT` / `_ENABLED` / `_TIMEOUT_MS` | `localhost` / `50051` / `true` / `500` | Layer-1 detector. If it is down or slow, a local rule filter takes over |
 | `AIOPS_ANALYSIS_WINDOW_SIZE`, `AIOPS_ANALYSIS_FLUSH_INTERVAL_MS` | `20`, `500` | Events per window sent to the detector, and max wait for partial windows |
 | `AIOPS_BUFFER_LINES_PER_SERVICE` | `500` | Context lines kept in memory per service |
-| `AIOPS_LLM_ENDPOINT`, `AIOPS_LLM_MODEL` | `http://localhost:11434/api/chat`, `deepseek-r1:14b` | Local LLM (planned) |
+| `AIOPS_LLM_BASE_URL`, `AIOPS_LLM_MODEL`, `AIOPS_LLM_NUM_CTX`, `AIOPS_LLM_ENABLED` | `http://localhost:11434`, `qwen2.5-coder:7b`, `8192`, `true` | Local LLM (Ollama). Analysis runs one incident at a time; answers are English, JSON-constrained |
 
 OTLP error contract: `400` malformed payload (do not retry), `401` bad key, `413` too large, `415` unsupported encoding, `503` + `Retry-After` temporary failure (retry).
 

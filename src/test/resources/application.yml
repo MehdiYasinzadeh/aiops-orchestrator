@@ -14,6 +14,8 @@ spring:
     enabled: false
 
 aiops:
+  llm:
+    enabled: false
   detector:
     enabled: false
   kafka:

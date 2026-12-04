@@ -31,8 +31,8 @@ public class LogIngestionPipeline {
         lokiBatchWriter.enqueue(event);
         // Detection is best-effort and must never prevent log intake.
         try {
-            contextBuffer.append(event);
-            windowAnalyzer.submit(event);
+            long sequence = contextBuffer.append(event);
+            windowAnalyzer.submit(event, sequence);
         } catch (Exception ex) {
             log.warn("Failed to hand event to the analysis path: {}", ex.getMessage());
         }

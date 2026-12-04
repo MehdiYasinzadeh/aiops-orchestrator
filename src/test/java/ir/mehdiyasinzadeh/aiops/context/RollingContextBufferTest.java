@@ -60,4 +60,20 @@ class RollingContextBufferTest {
         assertEquals(3, buffer.trackedServices()); // a, b, other
         assertEquals(List.of("[INFO] 3", "[INFO] 4"), buffer.latest("other", 5));
     }
+
+    @Test
+    @DisplayName("slice() returns the requested sequence range clipped to retained lines")
+    void sliceClipsToRetained() {
+        var buffer = new RollingContextBuffer(5, 10);
+        for (int i = 1; i <= 8; i++) {
+            buffer.append(ev("a", "m" + i)); // retains 4..8
+        }
+        var s = buffer.slice("a", 2, 6);
+        assertEquals(4, s.startSeq());
+        assertEquals(6, s.endSeq());
+        assertEquals(3, s.lines().size());
+        assertTrue(buffer.slice("a", 1, 3).isEmpty());
+        assertTrue(buffer.slice("a", 9, 12).isEmpty());
+        assertTrue(buffer.slice("unknown", 1, 5).isEmpty());
+    }
 }

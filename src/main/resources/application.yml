@@ -26,6 +26,15 @@ spring:
     change-log: classpath:db/changelog/db.changelog-master.yaml
     enabled: ${SPRING_LIQUIBASE_ENABLED:true}
 
+  ai:
+    ollama:
+      base-url: ${AIOPS_LLM_BASE_URL:http://localhost:11434}
+      chat:
+        options:
+          model: ${AIOPS_LLM_MODEL:qwen2.5-coder:7b}
+          temperature: 0.1
+          num-ctx: ${AIOPS_LLM_NUM_CTX:8192}
+          keep-alive: 30m
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
     consumer:
@@ -69,8 +78,13 @@ aiops:
     batch-size: ${AIOPS_LOKI_BATCH_SIZE:100}
     flush-interval-ms: ${AIOPS_LOKI_FLUSH_INTERVAL_MS:1000}
   llm:
-    endpoint: ${AIOPS_LLM_ENDPOINT:http://localhost:11434/api/chat}
-    model: ${AIOPS_LLM_MODEL:deepseek-r1:14b}
+    enabled: ${AIOPS_LLM_ENABLED:true}
+    max-turns: 3
+    context-before: 30
+    context-after: 10
+    per-request-max-lines: 50
+    max-extra-lines: 150
+    queue-capacity: 50
 
 management:
   endpoints:

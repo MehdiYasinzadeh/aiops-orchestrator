@@ -6,6 +6,8 @@ import ir.mehdiyasinzadeh.aiops.detector.DetectorClient;
 import ir.mehdiyasinzadeh.aiops.incident.IncidentOutcome;
 import ir.mehdiyasinzadeh.aiops.incident.IncidentService;
 import ir.mehdiyasinzadeh.aiops.ingestion.model.NormalizedLogEvent;
+import ir.mehdiyasinzadeh.aiops.rca.RcaDispatcher;
+import ir.mehdiyasinzadeh.aiops.rca.RcaRequest;
 import ir.mehdiyasinzadeh.aiops.signature.ErrorSignatureExtractor;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
@@ -39,6 +41,7 @@ public class WindowAnalyzer {
     private final DetectorClient detector;
     private final ErrorSignatureExtractor signatures;
     private final IncidentService incidents;
+    private final RcaDispatcher rca;
     private final MeterRegistry meters;
 
     private final boolean enabled;
@@ -47,7 +50,7 @@ public class WindowAnalyzer {
     private final int maxPendingServices;
     private final Semaphore inFlight;
 
-    private final Map<String, List<NormalizedLogEvent>> pending = new LinkedHashMap<>();
+    private final Map<String, List<Sequenced>> pending = new LinkedHashMap<>();
     private final Object lock = new Object();
     private final AtomicLong windowCounter = new AtomicLong();
 
@@ -55,7 +58,8 @@ public class WindowAnalyzer {
     private ScheduledExecutorService ticker;
 
     public WindowAnalyzer(
-            DetectorClient detector, ErrorSignatureExtractor signatures, IncidentService incidents, MeterRegistry meters,
+            DetectorClient detector, ErrorSignatureExtractor signatures, IncidentService incidents, RcaDispatcher rca,
+            MeterRegistry meters,
             @Value("${aiops.analysis.enabled:true}") boolean enabled,
             @Value("${aiops.analysis.window-size:20}") int windowSize,
             @Value("${aiops.analysis.flush-interval-ms:500}") long flushIntervalMs,
@@ -64,6 +68,7 @@ public class WindowAnalyzer {
         this.detector = detector;
         this.signatures = signatures;
         this.incidents = incidents;
+        this.rca = rca;
         this.meters = meters;
         this.enabled = enabled;
         this.windowSize = Math.max(1, windowSize);
@@ -98,17 +103,21 @@ public class WindowAnalyzer {
         }
     }
 
+    /** An event together with its position in the context buffer (0 = unknown). */
+    record Sequenced(NormalizedLogEvent event, long sequence) {
+    }
+
     /** Non-blocking: queue the event into its service window; full windows are dispatched immediately. */
-    public void submit(NormalizedLogEvent event) {
+    public void submit(NormalizedLogEvent event, long sequence) {
         if (!enabled || event == null) {
             return;
         }
-        List<NormalizedLogEvent> full = null;
+        List<Sequenced> full = null;
         synchronized (lock) {
             String key = pending.containsKey(event.serviceName()) || pending.size() < maxPendingServices
                     ? event.serviceName() : "other";
-            List<NormalizedLogEvent> list = pending.computeIfAbsent(key, k -> new ArrayList<>(windowSize));
-            list.add(event);
+            List<Sequenced> list = pending.computeIfAbsent(key, k -> new ArrayList<>(windowSize));
+            list.add(new Sequenced(event, sequence));
             if (list.size() >= windowSize) {
                 full = new ArrayList<>(list);
                 list.clear();
@@ -121,9 +130,9 @@ public class WindowAnalyzer {
 
     /** Dispatches whatever is pending (called by the ticker, so low-traffic services are not delayed). */
     void flushAll() {
-        List<List<NormalizedLogEvent>> ready = new ArrayList<>();
+        List<List<Sequenced>> ready = new ArrayList<>();
         synchronized (lock) {
-            for (List<NormalizedLogEvent> list : pending.values()) {
+            for (List<Sequenced> list : pending.values()) {
                 if (!list.isEmpty()) {
                     ready.add(new ArrayList<>(list));
                     list.clear();
@@ -133,10 +142,10 @@ public class WindowAnalyzer {
         ready.forEach(this::dispatch);
     }
 
-    private void dispatch(List<NormalizedLogEvent> window) {
+    private void dispatch(List<Sequenced> window) {
         if (!inFlight.tryAcquire()) {
             meters.counter("aiops.windows.dropped", "reason", "saturated").increment(window.size());
-            log.warn("Analysis saturated; dropping window of {} events from {}", window.size(), window.getFirst().serviceName());
+            log.warn("Analysis saturated; dropping window of {} events from {}", window.size(), window.getFirst().event().serviceName());
             return;
         }
         workers.execute(() -> {
@@ -151,10 +160,10 @@ public class WindowAnalyzer {
     }
 
     /** Package-private so tests can run it synchronously. */
-    void analyze(List<NormalizedLogEvent> window) {
-        String service = window.getFirst().serviceName();
+    void analyze(List<Sequenced> window) {
+        String service = window.getFirst().event().serviceName();
         String windowId = service + "-" + windowCounter.incrementAndGet();
-        List<String> lines = window.stream().map(NormalizedLogEvent::toFormattedLogLine).toList();
+        List<String> lines = window.stream().map(w -> w.event().toFormattedLogLine()).toList();
 
         DetectionResult result = detector.classify(windowId, service, lines, 0, lines.size());
         meters.counter("aiops.windows.classified",
@@ -164,10 +173,10 @@ public class WindowAnalyzer {
         }
 
         // One incident per distinct signature among the genuine error events of the window.
-        Map<String, NormalizedLogEvent> bySignature = new LinkedHashMap<>();
-        for (NormalizedLogEvent event : window) {
-            if (isErrorEvent(event)) {
-                bySignature.putIfAbsent(signatures.extract(event), event);
+        Map<String, Sequenced> bySignature = new LinkedHashMap<>();
+        for (Sequenced item : window) {
+            if (isErrorEvent(item.event())) {
+                bySignature.putIfAbsent(signatures.extract(item.event()), item);
             }
         }
         if (bySignature.isEmpty()) {
@@ -175,11 +184,15 @@ public class WindowAnalyzer {
             log.debug("Window {} flagged ERROR by rule '{}' but has no error-level event", windowId, result.rule());
             return;
         }
-        bySignature.forEach((signature, event) -> {
-            IncidentOutcome outcome = incidents.record(signature, event);
-            if (outcome == IncidentOutcome.NEW) {
-                // Root-cause analysis (layer 2, local LLM) is wired in a later step.
-                log.info("Incident {} in {} awaits root-cause analysis (window {}, rule {})",
+        bySignature.forEach((signature, item) -> {
+            IncidentOutcome outcome = incidents.record(signature, item.event());
+            // New incidents need analysis; so do known ones that never got one (model was down, queue was full,
+            // restart). Recurrence is the natural retry trigger, and it is rate-limited by the debounce window.
+            boolean needsAnalysis = outcome == IncidentOutcome.NEW
+                    || (outcome == IncidentOutcome.RECURRING && incidents.needsAnalysis(item.event().serviceName(), signature));
+            if (needsAnalysis) {
+                rca.submit(new RcaRequest(item.event().serviceName(), signature, item.sequence(), item.event()));
+                log.info("Incident {} in {} queued for root-cause analysis (window {}, rule {})",
                         signature, service, windowId, result.rule());
             }
         });

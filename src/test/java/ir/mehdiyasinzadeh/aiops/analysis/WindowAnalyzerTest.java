@@ -6,6 +6,8 @@ import ir.mehdiyasinzadeh.aiops.detector.DetectorClient;
 import ir.mehdiyasinzadeh.aiops.incident.IncidentOutcome;
 import ir.mehdiyasinzadeh.aiops.incident.IncidentService;
 import ir.mehdiyasinzadeh.aiops.ingestion.model.NormalizedLogEvent;
+import ir.mehdiyasinzadeh.aiops.rca.RcaDispatcher;
+import ir.mehdiyasinzadeh.aiops.rca.RcaRequest;
 import ir.mehdiyasinzadeh.aiops.signature.ErrorSignatureExtractor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -26,15 +28,24 @@ import static org.mockito.Mockito.when;
 class WindowAnalyzerTest {
 
     private final IncidentService incidents = Mockito.mock(IncidentService.class);
+    private final RcaDispatcher rca = Mockito.mock(RcaDispatcher.class);
     private final AtomicReference<Boolean> detectorSaysError = new AtomicReference<>(true);
     private final DetectorClient detector = (id, svc, lines, s, e) ->
             new DetectionResult(detectorSaysError.get(), 0.9, "test", DetectionResult.Source.DETECTOR);
 
     private WindowAnalyzer analyzer(int windowSize) {
-        var a = new WindowAnalyzer(detector, new ErrorSignatureExtractor(), incidents, new SimpleMeterRegistry(),
+        var a = new WindowAnalyzer(detector, new ErrorSignatureExtractor(), incidents, rca, new SimpleMeterRegistry(),
                 true, windowSize, 100, 4, 50);
         a.start();
         return a;
+    }
+
+    private static List<WindowAnalyzer.Sequenced> seq(NormalizedLogEvent... events) {
+        var out = new java.util.ArrayList<WindowAnalyzer.Sequenced>();
+        for (int i = 0; i < events.length; i++) {
+            out.add(new WindowAnalyzer.Sequenced(events[i], i + 1));
+        }
+        return out;
     }
 
     private static NormalizedLogEvent info(String svc) {
@@ -51,7 +62,7 @@ class WindowAnalyzerTest {
     void errorWindowRecordsDistinctSignatures() {
         when(incidents.record(any(), any())).thenReturn(IncidentOutcome.NEW);
         var a = analyzer(10);
-        a.analyze(List.of(info("s"), error("s", "A.one"), error("s", "A.one"), error("s", "B.two")));
+        a.analyze(seq(info("s"), error("s", "A.one"), error("s", "A.one"), error("s", "B.two")));
 
         verify(incidents, times(1)).record(eq("IllegalStateException@A.one"), any());
         verify(incidents, times(1)).record(eq("IllegalStateException@B.two"), any());
@@ -63,7 +74,7 @@ class WindowAnalyzerTest {
     void normalWindowRecordsNothing() {
         detectorSaysError.set(false);
         var a = analyzer(10);
-        a.analyze(List.of(info("s"), error("s", "A.one")));
+        a.analyze(seq(info("s"), error("s", "A.one")));
         verify(incidents, never()).record(any(), any());
         a.stop();
     }
@@ -72,7 +83,7 @@ class WindowAnalyzerTest {
     @DisplayName("ERROR verdict without an error-level event records nothing")
     void errorVerdictWithoutCandidate() {
         var a = analyzer(10);
-        a.analyze(List.of(info("s"), info("s")));
+        a.analyze(seq(info("s"), info("s")));
         verify(incidents, never()).record(any(), any());
         a.stop();
     }
@@ -84,14 +95,44 @@ class WindowAnalyzerTest {
         var a = analyzer(3);
 
         // 3 events => full window dispatched immediately
-        a.submit(error("full", "F.size"));
-        a.submit(info("full"));
-        a.submit(info("full"));
+        a.submit(error("full", "F.size"), 1);
+        a.submit(info("full"), 2);
+        a.submit(info("full"), 3);
         verify(incidents, timeout(2000)).record(eq("IllegalStateException@F.size"), any());
 
         // 1 event => only the time-based flush can deliver it
-        a.submit(error("slow", "S.time"));
+        a.submit(error("slow", "S.time"), 1);
         verify(incidents, timeout(2000)).record(eq("IllegalStateException@S.time"), any());
+        a.stop();
+    }
+
+    @Test
+    @DisplayName("Only NEW incidents are queued for root-cause analysis, with their buffer sequence")
+    void newIncidentsAreQueuedForRca() {
+        when(incidents.record(eq("IllegalStateException@A.one"), any())).thenReturn(IncidentOutcome.NEW);
+        when(incidents.record(eq("IllegalStateException@B.two"), any())).thenReturn(IncidentOutcome.DEBOUNCED);
+        var a = analyzer(10);
+        a.analyze(seq(info("s"), error("s", "A.one"), error("s", "B.two")));
+
+        var captor = org.mockito.ArgumentCaptor.forClass(RcaRequest.class);
+        verify(rca, times(1)).submit(captor.capture());
+        org.junit.jupiter.api.Assertions.assertEquals("IllegalStateException@A.one", captor.getValue().signature());
+        org.junit.jupiter.api.Assertions.assertEquals(2, captor.getValue().sequence());
+        a.stop();
+    }
+
+    @Test
+    @DisplayName("A recurring incident that never got an analysis is queued again; an analysed one is not")
+    void recurringWithoutAnalysisIsRetried() {
+        when(incidents.record(eq("IllegalStateException@A.one"), any())).thenReturn(IncidentOutcome.RECURRING);
+        when(incidents.needsAnalysis("s", "IllegalStateException@A.one")).thenReturn(true);
+        var a = analyzer(10);
+        a.analyze(seq(error("s", "A.one")));
+        verify(rca, times(1)).submit(any());
+
+        when(incidents.needsAnalysis("s", "IllegalStateException@A.one")).thenReturn(false);
+        a.analyze(seq(error("s", "A.one")));
+        verify(rca, times(1)).submit(any()); // still just the first one
         a.stop();
     }
 }

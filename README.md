@@ -17,8 +17,8 @@
 | بافر حلقوی زمینه برای هر سرویس و استخراج امضای خطا | ✅ کامل |
 | کلاینت لایه ۱ (`aiops-laya-detector`، gRPC) با deadline، circuit breaker و فیلتر قواعد جایگزین | ✅ کامل و سرتاسری تست‌شده |
 | ثبت حادثه (یکتا بر اساس سرویس + امضا، شمارنده اتمیک) | ✅ کامل و سرتاسری تست‌شده |
-| ریشه‌یابی با LLM محلی (لایه ۲) | ⏳ برنامه‌ریزی‌شده |
-| داشبورد حوادث در Grafana | ⏳ برنامه‌ریزی‌شده (`aiops-observability`) |
+| ریشه‌یابی با LLM محلی (لایه ۲، Spring AI + Ollama، فعلاً فقط انگلیسی، تا ۳ نوبت با `NEED_MORE_LOGS`) | ✅ کامل و سرتاسری تست‌شده روی Ollama واقعی |
+| داشبورد حوادث در Grafana | ✅ کامل (`aiops-observability`) |
 
 ## ریپازیتوری‌های مرتبط
 
@@ -77,7 +77,7 @@ curl -X POST localhost:8080/v1/logs \
 | `AIOPS_DETECTOR_HOST` / `_PORT` / `_ENABLED` / `_TIMEOUT_MS` | `localhost` / `50051` / `true` / `500` | detector لایه ۱. اگر خاموش یا کند باشد، فیلتر قواعد محلی جایگزین می‌شود |
 | `AIOPS_ANALYSIS_WINDOW_SIZE`، `AIOPS_ANALYSIS_FLUSH_INTERVAL_MS` | `20`، `500` | تعداد رویداد در هر پنجره‌ی ارسالی به detector و حداکثر انتظار برای پنجره ناقص |
 | `AIOPS_BUFFER_LINES_PER_SERVICE` | `500` | تعداد خطوط زمینه در حافظه برای هر سرویس |
-| `AIOPS_LLM_ENDPOINT`، `AIOPS_LLM_MODEL` | `http://localhost:11434/api/chat`، `deepseek-r1:14b` | LLM محلی (برنامه‌ریزی‌شده) |
+| `AIOPS_LLM_BASE_URL`، `AIOPS_LLM_MODEL`، `AIOPS_LLM_NUM_CTX`، `AIOPS_LLM_ENABLED` | `http://localhost:11434`، `qwen2.5-coder:7b`، `8192`، `true` | LLM محلی (Ollama). تحلیل هر بار یک حادثه؛ خروجی انگلیسی و با JSON اجباری |
 
 کدهای پاسخ OTLP: `400` بدنه خراب (تکرار نکنید)، `401` کلید نادرست، `413` بدنه بزرگ، `415` encoding پشتیبانی‌نشده، `503` همراه `Retry-After` خطای موقت (دوباره بفرستید).
 
