@@ -1,0 +1,87 @@
+# aiops-orchestrator
+
+هسته‌ی یک پلتفرم AIOps درون‌سازمانی: لاگ برنامه‌ها را دریافت می‌کند، خطای واقعی را از نویز جدا می‌کند و (در نقشه راه) از یک LLM **محلی** علت ریشه‌ای و راه‌حل را می‌پرسد. هیچ داده‌ای از شبکه سازمان خارج نمی‌شود.
+
+> English version: [README_EN.md](README_EN.md) · مستندات طراحی: [`docs/`](docs) (PRD، SDD، مشخصات API، امنیت، ADR)
+
+**فناوری:** Java 25 · Spring Boot 4.2 · PostgreSQL + Liquibase · Kafka · Grafana Loki · gRPC/Protobuf
+
+## وضعیت فعلی
+
+| قابلیت | وضعیت |
+|---|---|
+| دریافت لاگ با OTLP/HTTP (`/v1/logs`، Protobuf و JSON، gzip) | ✅ کامل و سرتاسری تست‌شده |
+| دریافت لاگ از Kafka (متن ساده، JSON، ECS اسپرینگ بوت) | ✅ کامل و سرتاسری تست‌شده |
+| برچسب‌گذاری هوشمند و ارسال دسته‌ای به Loki | ✅ کامل |
+| محافظت با API-Key و متریک Prometheus | ✅ کامل |
+| جدول حوادث و شمارنده اتمیک تکرار | ✅ فقط schema و repository (هنوز چیزی در آن نمی‌نویسد) |
+| بافر حلقوی زمینه و استخراج امضای خطا | ⏳ برنامه‌ریزی‌شده |
+| کلاینت لایه ۱ (`aiops-laya-detector`، gRPC) | ⏳ برنامه‌ریزی‌شده |
+| ریشه‌یابی با LLM محلی (لایه ۲) | ⏳ برنامه‌ریزی‌شده |
+| داشبورد حوادث در Grafana | ⏳ برنامه‌ریزی‌شده (`aiops-observability`) |
+
+## ریپازیتوری‌های مرتبط
+
+| ریپو | نقش |
+|---|---|
+| `aiops-orchestrator` | همین ریپو، هسته هماهنگ‌کننده |
+| `aiops-observability` | Docker Compose شامل PostgreSQL، Kafka، Loki و Grafana |
+| `aiops-demo-client` | برنامه دمو که لاگ عادی و خطای واقعی را با OTLP می‌فرستد |
+| `aiops-laya-detector` | طبقه‌بندی سریع لایه ۱ با gRPC (NORMAL در برابر ERROR) |
+
+## اجرای سریع
+
+پیش‌نیاز: JDK 25 و Docker.
+
+```bash
+# ۱. زیرساخت (Postgres :5432, Kafka :9092, Loki :3100, Grafana :3000)
+cd ../aiops-observability && docker compose up -d
+
+# ۲. orchestrator روی :8080 (Liquibase در اولین اجرا schema را می‌سازد)
+cd ../aiops-orchestrator
+AIOPS_API_KEY=change-me ./mvnw spring-boot:run
+
+# ۳. کلاینت دمو روی :8081 که لاگ به orchestrator می‌فرستد
+cd ../aiops-demo-client
+MANAGEMENT_OPENTELEMETRY_LOGGING_EXPORT_OTLP_HEADERS_AUTHORIZATION="Bearer change-me" ./mvnw spring-boot:run
+curl -X POST localhost:8081/api/simulate-burst
+```
+
+سپس Grafana را در http://localhost:3000 باز کنید (پیش‌فرض `admin`/`admin`)، به **Explore → Loki** بروید و `{service="api-transmitter-demo"}` را بزنید.
+
+ارسال دستی لاگ:
+
+```bash
+curl -X POST localhost:8080/v1/logs \
+  -H 'Content-Type: application/json' -H 'Authorization: Bearer change-me' \
+  -d '{"resourceLogs":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"my-svc"}}]},"scopeLogs":[{"logRecords":[{"severityText":"ERROR","body":{"stringValue":"boom"}}]}]}]}'
+```
+
+هر OpenTelemetry SDK یا Collector کار می‌کند: خروجی OTLP/HTTP لاگ را به `http://<host>:8080/v1/logs` (Protobuf یا JSON، gzip مجاز) وصل کنید و هدر `Authorization: Bearer <key>` را بگذارید.
+
+## پیکربندی
+
+همه تنظیمات در [`application.yml`](src/main/resources/application.yml) هستند و با متغیر محیطی override می‌شوند.
+
+| متغیر | پیش‌فرض | کاربرد |
+|---|---|---|
+| `AIOPS_API_KEY` | *(خالی = بدون احراز هویت، فقط توسعه)* | کلید مشترک برای `/v1/**` و `/actuator/**` (health باز می‌ماند). با `Authorization: Bearer` یا `X-API-Key` |
+| `SPRING_DATASOURCE_URL` / `_USERNAME` / `_PASSWORD` | `aiops_db` محلی | PostgreSQL |
+| `KAFKA_BOOTSTRAP_SERVERS`، `AIOPS_KAFKA_ENABLED`، `AIOPS_KAFKA_TOPIC` | `localhost:9092`، `true`، `aiops.logs.raw` | ورودی Kafka |
+| `AIOPS_LOKI_URL`، `AIOPS_LOKI_ENABLED` | `http://localhost:3100`، `true` | مقصد Loki |
+| `AIOPS_LOKI_BATCH_SIZE`، `AIOPS_LOKI_FLUSH_INTERVAL_MS` | `100`، `1000` | ارسال دسته‌ای |
+| `AIOPS_OTLP_MAX_BODY_BYTES` | `10485760` | سقف بدنه OTLP بعد از decompress |
+| `AIOPS_DEBOUNCE_WINDOW_SECONDS`، `AIOPS_DEBOUNCE_MAX_SIZE` | `60`، `50000` | پنجره حذف خطای تکراری |
+| `AIOPS_DETECTOR_HOST` / `_PORT` | `localhost` / `50051` | detector لایه ۱ (برنامه‌ریزی‌شده) |
+| `AIOPS_LLM_ENDPOINT`، `AIOPS_LLM_MODEL` | `http://localhost:11434/api/chat`، `deepseek-r1:14b` | LLM محلی (برنامه‌ریزی‌شده) |
+
+کدهای پاسخ OTLP: `400` بدنه خراب (تکرار نکنید)، `401` کلید نادرست، `413` بدنه بزرگ، `415` encoding پشتیبانی‌نشده، `503` همراه `Retry-After` خطای موقت (دوباره بفرستید).
+
+متریک‌ها: `GET /actuator/prometheus` (با کلید)، از جمله `aiops.loki.dropped.events` به تفکیک دلیل.
+
+## ساخت و تست
+
+```bash
+./mvnw test          # تست واحد و یکپارچه (H2، بدون Docker)
+./mvnw package       # jar اجرایی در target/
+```

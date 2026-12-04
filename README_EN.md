@@ -1,0 +1,87 @@
+# aiops-orchestrator
+
+Core of an on-premise AIOps platform: ingests application logs, separates real failures from noise, and (roadmap) asks a **local** LLM for a root cause and a fix. No data leaves your network.
+
+> Persian version: [README.md](README.md) · Design docs: [`docs/`](docs) (PRD, SDD, API specs, security, ADRs)
+
+**Stack:** Java 25 · Spring Boot 4.2 · PostgreSQL + Liquibase · Kafka · Grafana Loki · gRPC/Protobuf
+
+## Status
+
+| Capability | State |
+|---|---|
+| OTLP/HTTP log intake (`/v1/logs`, Protobuf + JSON, gzip) | ✅ done, tested end to end |
+| Kafka log intake (plain text, JSON, Spring Boot ECS) | ✅ done, tested end to end |
+| Smart labels + micro-batched push to Loki | ✅ done |
+| API-key protection, Prometheus metrics | ✅ done |
+| Incident table + atomic occurrence counter | ✅ schema/repository only (nothing writes it yet) |
+| Rolling context buffer, error-signature extractor | ⏳ planned |
+| Layer-1 detector client (`aiops-laya-detector`, gRPC) | ⏳ planned |
+| Layer-2 local LLM root-cause loop | ⏳ planned |
+| Grafana incident dashboard | ⏳ planned (`aiops-observability`) |
+
+## Related repositories
+
+| Repo | Role |
+|---|---|
+| `aiops-orchestrator` | this repo, the orchestration core |
+| `aiops-observability` | Docker Compose: PostgreSQL, Kafka, Loki, Grafana |
+| `aiops-demo-client` | demo Spring Boot app that emits normal logs and real errors via OTLP |
+| `aiops-laya-detector` | fast layer-1 gRPC classifier (NORMAL vs ERROR) |
+
+## Quick start
+
+Requirements: JDK 25, Docker.
+
+```bash
+# 1. Infrastructure (Postgres :5432, Kafka :9092, Loki :3100, Grafana :3000)
+cd ../aiops-observability && docker compose up -d
+
+# 2. Orchestrator (:8080). Liquibase creates the schema on first start.
+cd ../aiops-orchestrator
+AIOPS_API_KEY=change-me ./mvnw spring-boot:run
+
+# 3. Demo client (:8081): sends logs to the orchestrator
+cd ../aiops-demo-client
+MANAGEMENT_OPENTELEMETRY_LOGGING_EXPORT_OTLP_HEADERS_AUTHORIZATION="Bearer change-me" ./mvnw spring-boot:run
+curl -X POST localhost:8081/api/simulate-burst
+```
+
+Then open Grafana at http://localhost:3000 (default `admin`/`admin`), go to **Explore → Loki** and query `{service="api-transmitter-demo"}`.
+
+Send logs yourself:
+
+```bash
+curl -X POST localhost:8080/v1/logs \
+  -H 'Content-Type: application/json' -H 'Authorization: Bearer change-me' \
+  -d '{"resourceLogs":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"my-svc"}}]},"scopeLogs":[{"logRecords":[{"severityText":"ERROR","body":{"stringValue":"boom"}}]}]}]}'
+```
+
+Any OpenTelemetry SDK or Collector works: point its OTLP/HTTP logs exporter at `http://<host>:8080/v1/logs` (Protobuf or JSON, gzip allowed) and set the header `Authorization: Bearer <key>`.
+
+## Configuration
+
+All settings are in [`application.yml`](src/main/resources/application.yml) and can be overridden by environment variables.
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `AIOPS_API_KEY` | *(empty = auth disabled, dev only)* | Shared secret for `/v1/**` and `/actuator/**` (health stays open). Send as `Authorization: Bearer` or `X-API-Key` |
+| `SPRING_DATASOURCE_URL` / `_USERNAME` / `_PASSWORD` | local `aiops_db` | PostgreSQL |
+| `KAFKA_BOOTSTRAP_SERVERS`, `AIOPS_KAFKA_ENABLED`, `AIOPS_KAFKA_TOPIC` | `localhost:9092`, `true`, `aiops.logs.raw` | Kafka intake |
+| `AIOPS_LOKI_URL`, `AIOPS_LOKI_ENABLED` | `http://localhost:3100`, `true` | Loki target |
+| `AIOPS_LOKI_BATCH_SIZE`, `AIOPS_LOKI_FLUSH_INTERVAL_MS` | `100`, `1000` | Micro-batching |
+| `AIOPS_OTLP_MAX_BODY_BYTES` | `10485760` | Max decompressed OTLP body |
+| `AIOPS_DEBOUNCE_WINDOW_SECONDS`, `AIOPS_DEBOUNCE_MAX_SIZE` | `60`, `50000` | Error de-duplication window |
+| `AIOPS_DETECTOR_HOST` / `_PORT` | `localhost` / `50051` | Layer-1 detector (planned) |
+| `AIOPS_LLM_ENDPOINT`, `AIOPS_LLM_MODEL` | `http://localhost:11434/api/chat`, `deepseek-r1:14b` | Local LLM (planned) |
+
+OTLP error contract: `400` malformed payload (do not retry), `401` bad key, `413` too large, `415` unsupported encoding, `503` + `Retry-After` temporary failure (retry).
+
+Metrics: `GET /actuator/prometheus` (needs the key), including `aiops.loki.dropped.events` by reason.
+
+## Build and test
+
+```bash
+./mvnw test          # unit + integration tests (H2, no Docker needed)
+./mvnw package       # runnable jar in target/
+```
