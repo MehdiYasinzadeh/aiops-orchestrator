@@ -37,6 +37,11 @@ public class IncidentService {
         this.meters = meters;
     }
 
+    /** True while the incident is inside its debounce window: another occurrence only needs counting. */
+    public boolean isDebounced(String service, String signature) {
+        return debounce.isActive(service + "|" + signature);
+    }
+
     public IncidentOutcome record(String signature, NormalizedLogEvent event) {
         String service = event.serviceName();
         Instant seenAt = event.timestamp();

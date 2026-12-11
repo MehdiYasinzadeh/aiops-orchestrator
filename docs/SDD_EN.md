@@ -202,7 +202,7 @@ Diagnosed incidents and AI-generated analytical summaries are maintained as offi
 
 ## 8. Tier-2 Analysis Design (as implemented)
 
-**Flow.** `WindowAnalyzer` batches events per service (20 events or 500 ms), asks the detector, records the incident, and for NEW incidents (and RECURRING ones that still have no analysis) submits an `RcaRequest` to `RcaDispatcher`: one worker, bounded queue (50), de-duplicated per incident, so a slow model never blocks ingestion. `RootCauseAnalysisService` then runs up to 3 turns.
+**Flow.** Only ERROR events (level ERROR/FATAL or carrying a stack trace) enter the analysis path; everything else only goes to Loki and the context buffer. `WindowAnalyzer` batches those events per service (20 events or 500 ms), counts signatures already inside their debounce window without calling the detector or the LLM, asks the detector about the rest, records the incident, and for NEW incidents (and RECURRING ones that still have no analysis) submits an `RcaRequest` to `RcaDispatcher`: one worker, bounded queue (50), de-duplicated per incident, so a slow model never blocks ingestion. `RootCauseAnalysisService` then runs up to 3 turns.
 
 **Model access.** Spring AI `ChatClient` against Ollama; the reply is constrained by a JSON schema (`format`). The schema is flat: `status`, `root_cause`, `remediation`, `more_logs_direction`, `more_logs_count`, `more_logs_reason`.
 

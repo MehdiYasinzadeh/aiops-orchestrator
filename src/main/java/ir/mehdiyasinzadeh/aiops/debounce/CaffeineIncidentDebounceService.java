@@ -51,6 +51,11 @@ public class CaffeineIncidentDebounceService implements IncidentDebounceService 
     }
 
     @Override
+    public boolean isActive(String errorSignature) {
+        return debounceCache.getIfPresent(errorSignature) != null;
+    }
+
+    @Override
     public void recordOccurrence(String errorSignature) {
         AtomicLong lastSeen = debounceCache.getIfPresent(errorSignature);
         if (lastSeen != null) {

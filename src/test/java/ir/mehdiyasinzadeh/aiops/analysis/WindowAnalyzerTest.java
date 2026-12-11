@@ -30,8 +30,11 @@ class WindowAnalyzerTest {
     private final IncidentService incidents = Mockito.mock(IncidentService.class);
     private final RcaDispatcher rca = Mockito.mock(RcaDispatcher.class);
     private final AtomicReference<Boolean> detectorSaysError = new AtomicReference<>(true);
-    private final DetectorClient detector = (id, svc, lines, s, e) ->
-            new DetectionResult(detectorSaysError.get(), 0.9, "test", DetectionResult.Source.DETECTOR);
+    private final java.util.concurrent.atomic.AtomicInteger detectorCalls = new java.util.concurrent.atomic.AtomicInteger();
+    private final DetectorClient detector = (id, svc, lines, s, e) -> {
+        detectorCalls.incrementAndGet();
+        return new DetectionResult(detectorSaysError.get(), 0.9, "test", DetectionResult.Source.DETECTOR);
+    };
 
     private WindowAnalyzer analyzer(int windowSize) {
         var a = new WindowAnalyzer(detector, new ErrorSignatureExtractor(), incidents, rca, new SimpleMeterRegistry(),
@@ -94,15 +97,63 @@ class WindowAnalyzerTest {
         when(incidents.record(any(), any())).thenReturn(IncidentOutcome.NEW);
         var a = analyzer(3);
 
-        // 3 events => full window dispatched immediately
+        // 3 error events => full window dispatched immediately
         a.submit(error("full", "F.size"), 1);
-        a.submit(info("full"), 2);
-        a.submit(info("full"), 3);
+        a.submit(error("full", "F.size"), 2);
+        a.submit(error("full", "F.size"), 3);
         verify(incidents, timeout(2000)).record(eq("IllegalStateException@F.size"), any());
 
         // 1 event => only the time-based flush can deliver it
         a.submit(error("slow", "S.time"), 1);
         verify(incidents, timeout(2000)).record(eq("IllegalStateException@S.time"), any());
+        a.stop();
+    }
+
+    @Test
+    @DisplayName("Non-error events never reach the detector")
+    void nonErrorEventsAreFiltered() throws Exception {
+        var a = analyzer(2);
+        for (int i = 0; i < 5; i++) {
+            a.submit(info("s"), i + 1);
+        }
+        Thread.sleep(400); // longer than the flush interval
+        org.junit.jupiter.api.Assertions.assertEquals(0, detectorCalls.get());
+        verify(incidents, never()).record(any(), any());
+        a.stop();
+    }
+
+    @Test
+    @DisplayName("A signature inside its debounce window is only counted: no detector call, no LLM")
+    void knownSignatureSkipsDetector() {
+        when(incidents.isDebounced("s", "IllegalStateException@A.one")).thenReturn(true);
+        when(incidents.record(any(), any())).thenReturn(IncidentOutcome.DEBOUNCED);
+        var a = analyzer(10);
+        a.analyze(seq(error("s", "A.one")));
+
+        org.junit.jupiter.api.Assertions.assertEquals(0, detectorCalls.get());
+        verify(incidents, times(1)).record(eq("IllegalStateException@A.one"), any());
+        verify(rca, never()).submit(any());
+        a.stop();
+    }
+
+    @Test
+    @DisplayName("Only the unknown signatures of a window are sent to the detector")
+    void mixedWindowSendsOnlyFreshSignatures() {
+        when(incidents.isDebounced("s", "IllegalStateException@A.one")).thenReturn(true);
+        when(incidents.record(any(), any())).thenReturn(IncidentOutcome.DEBOUNCED);
+        var lines = new java.util.concurrent.atomic.AtomicReference<List<String>>();
+        DetectorClient capturing = (id, svc, l, s, e) -> {
+            lines.set(l);
+            return new DetectionResult(true, 0.9, "test", DetectionResult.Source.DETECTOR);
+        };
+        var a = new WindowAnalyzer(capturing, new ErrorSignatureExtractor(), incidents, rca, new SimpleMeterRegistry(),
+                true, 10, 100, 4, 50);
+        a.start();
+        a.analyze(seq(error("s", "A.one"), error("s", "B.two")));
+
+        org.junit.jupiter.api.Assertions.assertEquals(1, lines.get().size());
+        org.junit.jupiter.api.Assertions.assertTrue(lines.get().getFirst().contains("B.two"));
+        verify(incidents, times(2)).record(any(), any());
         a.stop();
     }
 

@@ -27,8 +27,8 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
- * Groups incoming events into per-service windows (by size or time), asks the layer-1 detector
- * whether each window contains a failure and, if so, records an incident per distinct error signature.
+ * Groups incoming ERROR events into per-service windows (by size or time), skips signatures already known
+ * (debounced), asks the layer-1 detector about the rest and, if it confirms, records an incident per distinct signature.
  *
  * Runs entirely off the ingestion path: {@link #submit} only appends to an in-memory list.
  * Analysis happens on virtual threads, bounded by a semaphore; when saturated, windows are
@@ -107,9 +107,16 @@ public class WindowAnalyzer {
     record Sequenced(NormalizedLogEvent event, long sequence) {
     }
 
-    /** Non-blocking: queue the event into its service window; full windows are dispatched immediately. */
+    /**
+     * Non-blocking: queue an ERROR event into its service window; full windows are dispatched immediately.
+     * Non-error events never reach the detector (they stay in the context buffer and in Loki).
+     */
     public void submit(NormalizedLogEvent event, long sequence) {
         if (!enabled || event == null) {
+            return;
+        }
+        if (!isErrorEvent(event)) {
+            meters.counter("aiops.events.filtered", "reason", "not_error").increment();
             return;
         }
         List<Sequenced> full = null;
@@ -163,16 +170,8 @@ public class WindowAnalyzer {
     void analyze(List<Sequenced> window) {
         String service = window.getFirst().event().serviceName();
         String windowId = service + "-" + windowCounter.incrementAndGet();
-        List<String> lines = window.stream().map(w -> w.event().toFormattedLogLine()).toList();
 
-        DetectionResult result = detector.classify(windowId, service, lines, 0, lines.size());
-        meters.counter("aiops.windows.classified",
-                "label", result.error() ? "error" : "normal", "source", result.source().name().toLowerCase()).increment();
-        if (!result.error()) {
-            return;
-        }
-
-        // One incident per distinct signature among the genuine error events of the window.
+        // One candidate per distinct signature among the genuine error events of the window.
         Map<String, Sequenced> bySignature = new LinkedHashMap<>();
         for (Sequenced item : window) {
             if (isErrorEvent(item.event())) {
@@ -181,24 +180,48 @@ public class WindowAnalyzer {
         }
         if (bySignature.isEmpty()) {
             meters.counter("aiops.windows.error_without_candidate").increment();
-            log.debug("Window {} flagged ERROR by rule '{}' but has no error-level event", windowId, result.rule());
             return;
         }
+
+        // Signatures already inside their debounce window only need counting: the detector and the LLM
+        // have seen them, so they cost nothing however often the error repeats.
+        Map<String, Sequenced> fresh = new LinkedHashMap<>();
         bySignature.forEach((signature, item) -> {
-            IncidentOutcome outcome = incidents.record(signature, item.event());
-            // New incidents need analysis; so do known ones that never got one (model was down, queue was full,
-            // restart). Recurrence is the natural retry trigger, and it is rate-limited by the debounce window.
-            boolean needsAnalysis = outcome == IncidentOutcome.NEW
-                    || (outcome == IncidentOutcome.RECURRING && incidents.needsAnalysis(item.event().serviceName(), signature));
-            if (needsAnalysis) {
-                rca.submit(new RcaRequest(item.event().serviceName(), signature, item.sequence(), item.event()));
-                log.info("Incident {} in {} queued for root-cause analysis (window {}, rule {})",
-                        signature, service, windowId, result.rule());
+            if (incidents.isDebounced(item.event().serviceName(), signature)) {
+                meters.counter("aiops.events.deduplicated").increment();
+                handle(signature, item, "known");
+            } else {
+                fresh.put(signature, item);
             }
         });
+        if (fresh.isEmpty()) {
+            meters.counter("aiops.windows.skipped", "reason", "known_incident").increment();
+            return;
+        }
+
+        List<String> lines = fresh.values().stream().map(w -> w.event().toFormattedLogLine()).toList();
+        DetectionResult result = detector.classify(windowId, service, lines, 0, lines.size());
+        meters.counter("aiops.windows.classified",
+                "label", result.error() ? "error" : "normal", "source", result.source().name().toLowerCase()).increment();
+        if (!result.error()) {
+            return;
+        }
+        fresh.forEach((signature, item) -> handle(signature, item, result.rule()));
     }
 
-    private boolean isErrorEvent(NormalizedLogEvent event) {
+    private void handle(String signature, Sequenced item, String rule) {
+        IncidentOutcome outcome = incidents.record(signature, item.event());
+        // New incidents need analysis; so do known ones that never got one (model was down, queue was full,
+        // restart). Recurrence is the natural retry trigger, and it is rate-limited by the debounce window.
+        boolean needsAnalysis = outcome == IncidentOutcome.NEW
+                || (outcome == IncidentOutcome.RECURRING && incidents.needsAnalysis(item.event().serviceName(), signature));
+        if (needsAnalysis) {
+            rca.submit(new RcaRequest(item.event().serviceName(), signature, item.sequence(), item.event()));
+            log.info("Incident {} in {} queued for root-cause analysis (rule {})", signature, item.event().serviceName(), rule);
+        }
+    }
+
+    static boolean isErrorEvent(NormalizedLogEvent event) {
         return "ERROR".equals(event.level()) || "FATAL".equals(event.level()) || !event.stackTrace().isEmpty();
     }
 }

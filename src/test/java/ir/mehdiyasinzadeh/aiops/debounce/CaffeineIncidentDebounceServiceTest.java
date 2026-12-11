@@ -80,4 +80,13 @@ class CaffeineIncidentDebounceServiceTest {
         Thread.sleep(600); // 1.2s after the first write, 0.6s after recordOccurrence
         assertTrue(service.shouldProcess("A@B"), "window must expire relative to the first occurrence");
     }
+
+    @Test
+    void isActiveIsReadOnly() {
+        String signature = "peek-test";
+        assertFalse(debounceService.isActive(signature), "Unknown signature is not active");
+        assertFalse(debounceService.isActive(signature), "Peeking must not open a window");
+        assertTrue(debounceService.shouldProcess(signature));
+        assertTrue(debounceService.isActive(signature), "Window is open after the first occurrence");
+    }
 }

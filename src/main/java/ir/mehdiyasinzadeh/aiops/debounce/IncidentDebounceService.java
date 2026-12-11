@@ -16,6 +16,12 @@ public interface IncidentDebounceService {
     boolean shouldProcess(String errorSignature);
 
     /**
+     * Read-only check: is a window currently open for this signature (so further occurrences would be debounced)?
+     * Unlike {@link #shouldProcess} it never opens a window.
+     */
+    boolean isActive(String errorSignature);
+
+    /**
      * Records or updates the occurrence timestamp of an error signature.
      *
      * @param errorSignature unique hash or signature
