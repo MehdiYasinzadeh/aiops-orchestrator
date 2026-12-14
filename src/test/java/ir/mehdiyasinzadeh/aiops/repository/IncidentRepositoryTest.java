@@ -47,7 +47,7 @@ class IncidentRepositoryTest {
         for (int t = 0; t < threads; t++) {
             futures.add(pool.submit(() -> {
                 for (int i = 0; i < perThread; i++) {
-                    repository.incrementOccurrence("svc-c", "SQL@Repo.save", Instant.now());
+                    repository.incrementOccurrence("svc-c", "SQL@Repo.save", Instant.now(), 1);
                 }
             }));
         }
@@ -59,7 +59,7 @@ class IncidentRepositoryTest {
 
         var saved = repository.findByServiceNameAndIncidentSignature("svc-c", "SQL@Repo.save").orElseThrow();
         assertEquals(1 + threads * perThread, saved.getOccurrenceCount());
-        assertEquals(0, repository.incrementOccurrence("svc-c", "does-not-exist", Instant.now()));
+        assertEquals(0, repository.incrementOccurrence("svc-c", "does-not-exist", Instant.now(), 1));
     }
 
     @Test

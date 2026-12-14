@@ -43,17 +43,24 @@ public class IncidentService {
     }
 
     public IncidentOutcome record(String signature, NormalizedLogEvent event) {
+        return record(signature, event, 1, event.timestamp());
+    }
+
+    /**
+     * Records {@code occurrences} repeats of one signature at once (a window may hold many).
+     * {@code event} is the first of them; {@code lastSeen} is the time of the latest one.
+     */
+    public IncidentOutcome record(String signature, NormalizedLogEvent event, int occurrences, Instant lastSeen) {
         String service = event.serviceName();
-        Instant seenAt = event.timestamp();
         IncidentOutcome outcome;
 
         if (debounce.shouldProcess(service + "|" + signature)) {
-            outcome = createOrCount(service, signature, event, seenAt);
+            outcome = createOrCount(service, signature, event, occurrences, lastSeen);
         } else {
             // Inside the debounce window: only count. If the winning thread has not committed
             // the row yet, one retry covers the tiny gap.
-            if (repository.incrementOccurrence(service, signature, seenAt) == 0) {
-                repository.incrementOccurrence(service, signature, seenAt);
+            if (repository.incrementOccurrence(service, signature, lastSeen, occurrences) == 0) {
+                repository.incrementOccurrence(service, signature, lastSeen, occurrences);
             }
             outcome = IncidentOutcome.DEBOUNCED;
         }
@@ -61,8 +68,9 @@ public class IncidentService {
         return outcome;
     }
 
-    private IncidentOutcome createOrCount(String service, String signature, NormalizedLogEvent event, Instant seenAt) {
-        if (repository.incrementOccurrence(service, signature, seenAt) > 0) {
+    private IncidentOutcome createOrCount(String service, String signature, NormalizedLogEvent event,
+                                          int occurrences, Instant lastSeen) {
+        if (repository.incrementOccurrence(service, signature, lastSeen, occurrences) > 0) {
             return IncidentOutcome.RECURRING;
         }
         try {
@@ -70,15 +78,16 @@ public class IncidentService {
                     .incidentSignature(signature)
                     .serviceName(service)
                     .severity("ERROR".equals(event.level()) || "FATAL".equals(event.level()) ? "CRITICAL" : "HIGH")
-                    .firstSeenAt(seenAt)
-                    .lastSeenAt(seenAt)
+                    .occurrenceCount((long) occurrences)
+                    .firstSeenAt(event.timestamp())
+                    .lastSeenAt(lastSeen)
                     .rawStackTrace(stackTraceOf(event))
                     .build()));
             log.info("New incident {} in service {}", signature, service);
             return IncidentOutcome.NEW;
         } catch (DataIntegrityViolationException raced) {
             // Another instance/thread created it between our update and insert: count instead.
-            repository.incrementOccurrence(service, signature, seenAt);
+            repository.incrementOccurrence(service, signature, lastSeen, occurrences);
             return IncidentOutcome.RECURRING;
         }
     }

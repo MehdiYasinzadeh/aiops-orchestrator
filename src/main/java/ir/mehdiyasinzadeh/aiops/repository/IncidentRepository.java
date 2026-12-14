@@ -19,7 +19,7 @@ public interface IncidentRepository extends JpaRepository<IncidentEntity, Long> 
     Optional<IncidentEntity> findByServiceNameAndIncidentSignature(String serviceName, String incidentSignature);
 
     /**
-     * Atomically records another occurrence (single SQL UPDATE, safe under concurrent callers).
+     * Atomically adds occurrences (single SQL UPDATE, safe under concurrent callers).
      *
      * @return number of rows updated: 0 means the incident does not exist yet
      */
@@ -27,14 +27,15 @@ public interface IncidentRepository extends JpaRepository<IncidentEntity, Long> 
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("""
             update IncidentEntity i
-               set i.occurrenceCount = i.occurrenceCount + 1,
+               set i.occurrenceCount = i.occurrenceCount + :occurrences,
                    i.lastSeenAt = :seenAt
              where i.serviceName = :serviceName
                and i.incidentSignature = :signature
             """)
     int incrementOccurrence(@Param("serviceName") String serviceName,
                             @Param("signature") String signature,
-                            @Param("seenAt") Instant seenAt);
+                            @Param("seenAt") Instant seenAt,
+                            @Param("occurrences") int occurrences);
 
     List<IncidentEntity> findByServiceName(String serviceName);
 

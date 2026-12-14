@@ -70,4 +70,16 @@ class IncidentServiceTest {
         assertEquals(IncidentOutcome.NEW, service.record("X@Y.z", event(a)));
         assertEquals(IncidentOutcome.NEW, service.record("X@Y.z", event(b)));
     }
+
+    @Test
+    @DisplayName("A batch of repeats adds all of them, for a new and for a known incident")
+    void batchedOccurrences() {
+        String svc = "svc-" + UUID.randomUUID();
+        var service = service(new CaffeineIncidentDebounceService());
+        Instant now = Instant.now();
+
+        assertEquals(IncidentOutcome.NEW, service.record("A@B.c", event(svc), 20, now));
+        assertEquals(IncidentOutcome.DEBOUNCED, service.record("A@B.c", event(svc), 5, now));
+        assertEquals(25, repository.findByServiceNameAndIncidentSignature(svc, "A@B.c").orElseThrow().getOccurrenceCount());
+    }
 }

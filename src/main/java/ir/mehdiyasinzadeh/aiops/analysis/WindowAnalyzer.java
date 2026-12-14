@@ -15,6 +15,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -171,53 +172,69 @@ public class WindowAnalyzer {
         String service = window.getFirst().event().serviceName();
         String windowId = service + "-" + windowCounter.incrementAndGet();
 
-        // One candidate per distinct signature among the genuine error events of the window.
-        Map<String, Sequenced> bySignature = new LinkedHashMap<>();
+        // One group per (service, signature) among the error events of the window: analysed once, counted in full.
+        Map<String, Group> groups = new LinkedHashMap<>();
         for (Sequenced item : window) {
             if (isErrorEvent(item.event())) {
-                bySignature.putIfAbsent(signatures.extract(item.event()), item);
+                String signature = signatures.extract(item.event());
+                groups.merge(item.event().serviceName() + "|" + signature,
+                        new Group(signature, item, 1, item.event().timestamp()), Group::add);
             }
         }
-        if (bySignature.isEmpty()) {
+        if (groups.isEmpty()) {
             meters.counter("aiops.windows.error_without_candidate").increment();
             return;
         }
 
         // Signatures already inside their debounce window only need counting: the detector and the LLM
         // have seen them, so they cost nothing however often the error repeats.
-        Map<String, Sequenced> fresh = new LinkedHashMap<>();
-        bySignature.forEach((signature, item) -> {
-            if (incidents.isDebounced(item.event().serviceName(), signature)) {
-                meters.counter("aiops.events.deduplicated").increment();
-                handle(signature, item, "known");
+        List<Group> fresh = new ArrayList<>();
+        for (Group group : groups.values()) {
+            if (incidents.isDebounced(group.service(), group.signature())) {
+                meters.counter("aiops.events.deduplicated").increment(group.occurrences());
+                handle(group, "known");
             } else {
-                fresh.put(signature, item);
+                fresh.add(group);
             }
-        });
+        }
         if (fresh.isEmpty()) {
             meters.counter("aiops.windows.skipped", "reason", "known_incident").increment();
             return;
         }
 
-        List<String> lines = fresh.values().stream().map(w -> w.event().toFormattedLogLine()).toList();
+        List<String> lines = fresh.stream().map(g -> g.first().event().toFormattedLogLine()).toList();
         DetectionResult result = detector.classify(windowId, service, lines, 0, lines.size());
         meters.counter("aiops.windows.classified",
                 "label", result.error() ? "error" : "normal", "source", result.source().name().toLowerCase()).increment();
         if (!result.error()) {
             return;
         }
-        fresh.forEach((signature, item) -> handle(signature, item, result.rule()));
+        fresh.forEach(group -> handle(group, result.rule()));
     }
 
-    private void handle(String signature, Sequenced item, String rule) {
-        IncidentOutcome outcome = incidents.record(signature, item.event());
+    /** The occurrences of one signature within a window; {@code first} is what gets analysed. */
+    private record Group(String signature, Sequenced first, int occurrences, Instant lastSeen) {
+        Group add(Group other) {
+            return new Group(signature, first, occurrences + other.occurrences,
+                    other.lastSeen.isAfter(lastSeen) ? other.lastSeen : lastSeen);
+        }
+
+        String service() {
+            return first.event().serviceName();
+        }
+    }
+
+    private void handle(Group group, String rule) {
+        String signature = group.signature();
+        NormalizedLogEvent event = group.first().event();
+        IncidentOutcome outcome = incidents.record(signature, event, group.occurrences(), group.lastSeen());
         // New incidents need analysis; so do known ones that never got one (model was down, queue was full,
         // restart). Recurrence is the natural retry trigger, and it is rate-limited by the debounce window.
         boolean needsAnalysis = outcome == IncidentOutcome.NEW
-                || (outcome == IncidentOutcome.RECURRING && incidents.needsAnalysis(item.event().serviceName(), signature));
+                || (outcome == IncidentOutcome.RECURRING && incidents.needsAnalysis(group.service(), signature));
         if (needsAnalysis) {
-            rca.submit(new RcaRequest(item.event().serviceName(), signature, item.sequence(), item.event()));
-            log.info("Incident {} in {} queued for root-cause analysis (rule {})", signature, item.event().serviceName(), rule);
+            rca.submit(new RcaRequest(group.service(), signature, group.first().sequence(), event));
+            log.info("Incident {} in {} queued for root-cause analysis (rule {})", signature, group.service(), rule);
         }
     }
 

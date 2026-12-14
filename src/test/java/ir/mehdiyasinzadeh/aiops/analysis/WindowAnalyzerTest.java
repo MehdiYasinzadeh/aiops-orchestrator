@@ -18,6 +18,7 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.timeout;
@@ -63,12 +64,26 @@ class WindowAnalyzerTest {
     @Test
     @DisplayName("Error window creates one incident per distinct signature")
     void errorWindowRecordsDistinctSignatures() {
-        when(incidents.record(any(), any())).thenReturn(IncidentOutcome.NEW);
+        when(incidents.record(any(), any(), anyInt(), any())).thenReturn(IncidentOutcome.NEW);
         var a = analyzer(10);
         a.analyze(seq(info("s"), error("s", "A.one"), error("s", "A.one"), error("s", "B.two")));
 
-        verify(incidents, times(1)).record(eq("IllegalStateException@A.one"), any());
-        verify(incidents, times(1)).record(eq("IllegalStateException@B.two"), any());
+        verify(incidents, times(1)).record(eq("IllegalStateException@A.one"), any(), anyInt(), any());
+        verify(incidents, times(1)).record(eq("IllegalStateException@B.two"), any(), anyInt(), any());
+        a.stop();
+    }
+
+    @Test
+    @DisplayName("Every repeat in a window is counted, while the incident is handled once")
+    void allRepeatsAreCounted() {
+        when(incidents.record(any(), any(), anyInt(), any())).thenReturn(IncidentOutcome.NEW);
+        var a = analyzer(50);
+        var events = new NormalizedLogEvent[20];
+        java.util.Arrays.setAll(events, i -> error("s", "A.one"));
+        a.analyze(seq(events));
+
+        verify(incidents, times(1)).record(eq("IllegalStateException@A.one"), any(), eq(20), any());
+        verify(rca, times(1)).submit(any());
         a.stop();
     }
 
@@ -78,7 +93,7 @@ class WindowAnalyzerTest {
         detectorSaysError.set(false);
         var a = analyzer(10);
         a.analyze(seq(info("s"), error("s", "A.one")));
-        verify(incidents, never()).record(any(), any());
+        verify(incidents, never()).record(any(), any(), anyInt(), any());
         a.stop();
     }
 
@@ -87,25 +102,25 @@ class WindowAnalyzerTest {
     void errorVerdictWithoutCandidate() {
         var a = analyzer(10);
         a.analyze(seq(info("s"), info("s")));
-        verify(incidents, never()).record(any(), any());
+        verify(incidents, never()).record(any(), any(), anyInt(), any());
         a.stop();
     }
 
     @Test
     @DisplayName("submit() dispatches a full window, and the ticker flushes partial ones")
     void windowingBySizeAndTime() {
-        when(incidents.record(any(), any())).thenReturn(IncidentOutcome.NEW);
+        when(incidents.record(any(), any(), anyInt(), any())).thenReturn(IncidentOutcome.NEW);
         var a = analyzer(3);
 
         // 3 error events => full window dispatched immediately
         a.submit(error("full", "F.size"), 1);
         a.submit(error("full", "F.size"), 2);
         a.submit(error("full", "F.size"), 3);
-        verify(incidents, timeout(2000)).record(eq("IllegalStateException@F.size"), any());
+        verify(incidents, timeout(2000)).record(eq("IllegalStateException@F.size"), any(), anyInt(), any());
 
         // 1 event => only the time-based flush can deliver it
         a.submit(error("slow", "S.time"), 1);
-        verify(incidents, timeout(2000)).record(eq("IllegalStateException@S.time"), any());
+        verify(incidents, timeout(2000)).record(eq("IllegalStateException@S.time"), any(), anyInt(), any());
         a.stop();
     }
 
@@ -118,7 +133,7 @@ class WindowAnalyzerTest {
         }
         Thread.sleep(400); // longer than the flush interval
         org.junit.jupiter.api.Assertions.assertEquals(0, detectorCalls.get());
-        verify(incidents, never()).record(any(), any());
+        verify(incidents, never()).record(any(), any(), anyInt(), any());
         a.stop();
     }
 
@@ -126,12 +141,12 @@ class WindowAnalyzerTest {
     @DisplayName("A signature inside its debounce window is only counted: no detector call, no LLM")
     void knownSignatureSkipsDetector() {
         when(incidents.isDebounced("s", "IllegalStateException@A.one")).thenReturn(true);
-        when(incidents.record(any(), any())).thenReturn(IncidentOutcome.DEBOUNCED);
+        when(incidents.record(any(), any(), anyInt(), any())).thenReturn(IncidentOutcome.DEBOUNCED);
         var a = analyzer(10);
         a.analyze(seq(error("s", "A.one")));
 
         org.junit.jupiter.api.Assertions.assertEquals(0, detectorCalls.get());
-        verify(incidents, times(1)).record(eq("IllegalStateException@A.one"), any());
+        verify(incidents, times(1)).record(eq("IllegalStateException@A.one"), any(), anyInt(), any());
         verify(rca, never()).submit(any());
         a.stop();
     }
@@ -140,7 +155,7 @@ class WindowAnalyzerTest {
     @DisplayName("Only the unknown signatures of a window are sent to the detector")
     void mixedWindowSendsOnlyFreshSignatures() {
         when(incidents.isDebounced("s", "IllegalStateException@A.one")).thenReturn(true);
-        when(incidents.record(any(), any())).thenReturn(IncidentOutcome.DEBOUNCED);
+        when(incidents.record(any(), any(), anyInt(), any())).thenReturn(IncidentOutcome.DEBOUNCED);
         var lines = new java.util.concurrent.atomic.AtomicReference<List<String>>();
         DetectorClient capturing = (id, svc, l, s, e) -> {
             lines.set(l);
@@ -153,15 +168,15 @@ class WindowAnalyzerTest {
 
         org.junit.jupiter.api.Assertions.assertEquals(1, lines.get().size());
         org.junit.jupiter.api.Assertions.assertTrue(lines.get().getFirst().contains("B.two"));
-        verify(incidents, times(2)).record(any(), any());
+        verify(incidents, times(2)).record(any(), any(), anyInt(), any());
         a.stop();
     }
 
     @Test
     @DisplayName("Only NEW incidents are queued for root-cause analysis, with their buffer sequence")
     void newIncidentsAreQueuedForRca() {
-        when(incidents.record(eq("IllegalStateException@A.one"), any())).thenReturn(IncidentOutcome.NEW);
-        when(incidents.record(eq("IllegalStateException@B.two"), any())).thenReturn(IncidentOutcome.DEBOUNCED);
+        when(incidents.record(eq("IllegalStateException@A.one"), any(), anyInt(), any())).thenReturn(IncidentOutcome.NEW);
+        when(incidents.record(eq("IllegalStateException@B.two"), any(), anyInt(), any())).thenReturn(IncidentOutcome.DEBOUNCED);
         var a = analyzer(10);
         a.analyze(seq(info("s"), error("s", "A.one"), error("s", "B.two")));
 
@@ -175,7 +190,7 @@ class WindowAnalyzerTest {
     @Test
     @DisplayName("A recurring incident that never got an analysis is queued again; an analysed one is not")
     void recurringWithoutAnalysisIsRetried() {
-        when(incidents.record(eq("IllegalStateException@A.one"), any())).thenReturn(IncidentOutcome.RECURRING);
+        when(incidents.record(eq("IllegalStateException@A.one"), any(), anyInt(), any())).thenReturn(IncidentOutcome.RECURRING);
         when(incidents.needsAnalysis("s", "IllegalStateException@A.one")).thenReturn(true);
         var a = analyzer(10);
         a.analyze(seq(error("s", "A.one")));
